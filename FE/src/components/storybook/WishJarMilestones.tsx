@@ -20,7 +20,7 @@ export function WishJarMilestones() {
           {WISH_MILESTONES.map((item, idx) => (
             <StaggerItem
               key={item.id}
-              className={`px-4 py-8 sm:px-7 lg:py-9 ${
+              className={`px-3.5 py-5 sm:px-7 sm:py-8 lg:py-9 ${
                 idx % 2 === 1 ? "border-l border-[rgba(190,75,102,0.14)]" : ""
               } ${
                 idx >= 2
@@ -31,13 +31,13 @@ export function WishJarMilestones() {
               }`}
             >
               {/* LORA SERIF BIG NUMERAL */}
-              <p className="font-serif text-[32px] leading-none font-bold tracking-normal text-[#BE4B66] sm:text-[36px]">
+              <p className="font-serif text-[25px] leading-none font-bold tracking-normal text-[#BE4B66] sm:text-[36px]">
                 {item.highlight}
               </p>
-              <h3 className="mt-2.5 font-sans text-[16px] leading-snug font-bold tracking-normal text-[#3B232B]">
+              <h3 className="mt-1.5 font-sans text-[14px] leading-snug font-bold tracking-normal text-[#3B232B] sm:mt-2.5 sm:text-[16px]">
                 {item.title}
               </h3>
-              <p className="mt-1 font-sans text-[14.5px] leading-relaxed font-medium text-[#593D46]">
+              <p className="mt-0.5 font-sans text-[12.5px] leading-snug font-medium text-[#593D46] sm:mt-1 sm:text-[14.5px] sm:leading-relaxed">
                 {item.caption}
               </p>
             </StaggerItem>

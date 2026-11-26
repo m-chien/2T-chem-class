@@ -663,25 +663,25 @@ export function CourseClassroomClient({
             </div>
 
             {/* Study Tabs below Video */}
-            <div className="mt-5">
+            <div className="mt-4 sm:mt-5">
               <div
                 role="tablist"
                 aria-label="Nội dung hỗ trợ bài giảng"
-                className="flex flex-wrap gap-2 border-b border-[rgba(190,75,102,0.12)] pb-3"
+                className="no-scrollbar -mx-4 flex flex-nowrap gap-2 overflow-x-auto border-b border-[rgba(190,75,102,0.12)] px-4 pb-3 sm:mx-0 sm:flex-wrap sm:px-0"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === "summary"}
                   onClick={() => setActiveTab("summary")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-[14px] font-bold transition-colors ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13.5px] font-bold transition-colors sm:px-4 sm:text-[14px] ${
                     activeTab === "summary"
                       ? "bg-[#BE4B66] text-[#FFFDFB]"
                       : "bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
                   }`}
                 >
                   <FileText className="h-4 w-4" aria-hidden="true" />
-                  <span>Tóm tắt &amp; Tài liệu PDF</span>
+                  <span>Tóm tắt &amp; PDF</span>
                 </button>
 
                 <button
@@ -689,14 +689,14 @@ export function CourseClassroomClient({
                   role="tab"
                   aria-selected={activeTab === "notes"}
                   onClick={() => setActiveTab("notes")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-[14px] font-bold transition-colors ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13.5px] font-bold transition-colors sm:px-4 sm:text-[14px] ${
                     activeTab === "notes"
                       ? "bg-[#BE4B66] text-[#FFFDFB]"
                       : "bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
                   }`}
                 >
                   <NotebookPen className="h-4 w-4" aria-hidden="true" />
-                  <span>Ghi chú cá nhân</span>
+                  <span>Ghi chú</span>
                 </button>
 
                 <button
@@ -704,7 +704,7 @@ export function CourseClassroomClient({
                   role="tab"
                   aria-selected={activeTab === "ask"}
                   onClick={() => setActiveTab("ask")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-[14px] font-bold transition-colors ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13.5px] font-bold transition-colors sm:px-4 sm:text-[14px] ${
                     activeTab === "ask"
                       ? "bg-[#BE4B66] text-[#FFFDFB]"
                       : "bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
@@ -716,7 +716,7 @@ export function CourseClassroomClient({
               </div>
 
               {/* Tab Content Panel */}
-              <div className="editorial-card mt-4 rounded-2xl bg-[#FFFDFB] p-6">
+              <div className="editorial-card mt-4 rounded-2xl bg-[#FFFDFB] p-4 sm:p-6">
                 {activeTab === "summary" ? (
                   <div className="space-y-5">
                     <div>

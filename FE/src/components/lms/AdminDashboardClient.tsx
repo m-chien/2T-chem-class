@@ -1183,8 +1183,8 @@ export function AdminDashboardClient() {
       <PortalHeader session={DEMO_ACCOUNTS.cothao_admin.session} />
 
       {/* Mobile / Tablet Compact Horizontal Taskbar (< lg) */}
-      <div className="sticky top-[64px] z-30 border-b border-[rgba(190,75,102,0.14)] bg-[#FFFDFB]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+      <div className="sticky top-[58px] z-30 border-b border-[rgba(190,75,102,0.14)] bg-[#FFFDFB]/96 px-3.5 py-2 backdrop-blur-md sm:top-[64px] sm:px-4 sm:py-2.5 lg:hidden">
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
           {allNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;

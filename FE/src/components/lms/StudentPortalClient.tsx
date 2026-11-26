@@ -287,40 +287,40 @@ export function StudentPortalClient() {
     <div className="min-h-screen bg-[#FCF9F7] font-sans">
       <PortalHeader session={session} />
 
-      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-12">
         {/* Welcome Editorial Header */}
-        <section className="flex flex-col justify-between gap-4 border-b border-[rgba(190,75,102,0.14)] pb-8 md:flex-row md:items-end">
+        <section className="flex flex-col justify-between gap-4 border-b border-[rgba(190,75,102,0.14)] pb-6 sm:pb-8 md:flex-row md:items-end">
           <div>
-            <p className="text-[14px] font-bold text-[#A63A54]">
+            <p className="text-[12.5px] font-bold text-[#A63A54] sm:text-[14px]">
               {session.gradeLabel} · {session.deviceLabel}
               {!isLiveMode ? " · Chế độ xem thử UI" : ""}
             </p>
-            <h1 className="mt-1 font-serif text-[30px] leading-snug font-bold text-[#3B232B] sm:text-[36px]">
+            <h1 className="mt-1 font-serif text-[24px] leading-snug font-bold text-[#3B232B] sm:text-[36px]">
               Chào {session.fullName}, hôm nay mình học tiếp nhé!
             </h1>
-            <p className="mt-2 text-[15px] font-medium text-[#593D46]">
+            <p className="mt-1.5 text-[14px] font-medium text-[#593D46] sm:mt-2 sm:text-[15px]">
               Toàn bộ video bài giảng, tài liệu PDF và phòng luyện đề 3 phần của em đều nằm gọn tại đây.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="no-scrollbar -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:gap-2.5 sm:px-0 sm:pb-0">
             <Link
               href="/luyen-de"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FCEEF2] px-4 py-2.5 text-[14px] font-bold text-[#A63A54] transition-colors hover:bg-[#BE4B66] hover:text-[#FFFDFB]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#FCEEF2] px-3.5 py-2 text-[13.5px] font-bold text-[#A63A54] transition-colors hover:bg-[#BE4B66] hover:text-[#FFFDFB] sm:px-4 sm:py-2.5 sm:text-[14px]"
             >
               <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
               <span>Luyện đề 3 phần</span>
             </Link>
             <Link
               href="/cong-cu-hoa"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2.5 text-[14px] font-bold text-[#3B232B] transition-colors hover:bg-[#F3E5C8]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[13.5px] font-bold text-[#3B232B] transition-colors hover:bg-[#F3E5C8] sm:px-4 sm:py-2.5 sm:text-[14px]"
             >
               <FlaskConical className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
               <span>Flashcard &amp; Tính M</span>
             </Link>
             <Link
               href="/tai-lieu"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-4 py-2.5 text-[14px] font-bold text-[#3B232B] transition-colors hover:bg-[#FDF2F5]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3.5 py-2 text-[13.5px] font-bold text-[#3B232B] transition-colors hover:bg-[#FDF2F5] sm:px-4 sm:py-2.5 sm:text-[14px]"
             >
               <BookOpen className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
               <span>Kho đề PDF</span>
@@ -512,10 +512,10 @@ export function StudentPortalClient() {
                         </span>
                       </div>
 
-                      <div className="flex flex-col justify-between p-6 sm:p-7 md:col-span-8">
+                      <div className="flex flex-col justify-between p-4.5 sm:p-7 md:col-span-8">
                         <div>
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="font-sans text-[21px] font-bold text-[#3B232B]">
+                            <h3 className="font-sans text-[18.5px] leading-snug font-bold text-[#3B232B] sm:text-[21px]">
                               {course.title}
                             </h3>
                             <div className="flex flex-wrap items-center gap-2">
@@ -563,7 +563,7 @@ export function StudentPortalClient() {
 
                           <Link
                             href={`/hoc-tap/${course.slug}`}
-                            className="btn-shimmer inline-flex items-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54]"
+                            className="btn-shimmer inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:w-auto"
                           >
                             <span>Vào xem bài giảng</span>
                             <ArrowRight className="h-4 w-4" aria-hidden="true" />

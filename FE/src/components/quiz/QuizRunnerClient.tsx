@@ -352,32 +352,32 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
 
   return (
     <main className="min-h-screen bg-[#FCF9F7] pb-20 font-sans">
-      {/* Sticky Exam Status Bar */}
-      <div className="sticky top-[72px] z-30 border-b border-[rgba(190,75,102,0.16)] bg-[#FFFDFB]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Sticky Exam Status Bar (Syncs with 60px mobile / 72px desktop header) */}
+      <div className="sticky top-[60px] z-30 border-b border-[rgba(190,75,102,0.16)] bg-[#FFFDFB]/96 backdrop-blur-md sm:top-[72px]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
               href="/luyen-de"
-              className="inline-flex shrink-0 items-center gap-1 text-[13.5px] font-bold text-[#A63A54] hover:text-[#BE4B66]"
+              className="inline-flex shrink-0 items-center gap-1 text-[13px] font-bold text-[#A63A54] hover:text-[#BE4B66] sm:text-[13.5px]"
             >
               <ArrowLeft className="h-4 w-4" />
               <span className="hidden sm:inline">Danh sách đề</span>
             </Link>
             <span className="text-[#D8BCC4]">|</span>
-            <h1 className="truncate text-[15.5px] font-bold text-[#3B232B]">
+            <h1 className="truncate text-[14px] font-bold text-[#3B232B] sm:text-[15.5px]">
               {quiz.title}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="rounded-full bg-[#FAF3E3] px-3 py-1 text-[13px] font-bold text-[#7C5725]">
-              Đã làm {answeredCount}/{quiz.questions.length} câu
+          <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
+            <span className="rounded-full bg-[#FAF3E3] px-2.5 py-1 text-[12px] font-bold text-[#7C5725] sm:px-3 sm:text-[13px]">
+              {answeredCount}/{quiz.questions.length} câu
             </span>
 
             {!result ? (
-              <>
+              <div className="flex items-center gap-2">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 font-mono text-[13.5px] font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-mono text-[12.5px] font-bold sm:gap-1.5 sm:px-3.5 sm:text-[13.5px] ${
                     remainingSec <= 180
                       ? "bg-rose-100 text-[#A63A54]"
                       : "bg-[#FCEEF2] text-[#A63A54]"
@@ -390,27 +390,27 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleSubmit()}
-                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-60"
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-3.5 py-1.5 text-[13px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-60 sm:px-4 sm:py-2 sm:text-[14px]"
                 >
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{submitting ? "Đang chấm..." : "Nộp bài"}</span>
                 </button>
-              </>
+              </div>
             ) : (
               <button
                 type="button"
                 onClick={resetQuiz}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.6)] bg-[#FAF3E3] px-4 py-2 text-[13.5px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.6)] bg-[#FAF3E3] px-3.5 py-1.5 text-[13px] font-bold text-[#3B232B] hover:bg-[#F3E5C8] sm:px-4 sm:py-2 sm:text-[13.5px]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Làm lại đề này</span>
+                <span>Làm lại đề</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl px-3.5 pt-5 sm:px-6 sm:pt-8 lg:px-8">
         {/* RESULT SCORECARD BANNER */}
         {result ? (
           <section className="editorial-card mb-8 rounded-[26px] bg-gradient-to-r from-[#FDF2F5] via-[#FFFDFB] to-[#FAF3E3]/80 p-6 sm:p-8">
@@ -478,12 +478,12 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                       : "";
                   const rev = reviewMap.get(q.id);
                   return (
-                    <article
-                      id={`q-${q.id}`}
-                      key={q.id}
-                      className="editorial-card scroll-mt-36 rounded-2xl bg-[#FFFDFB] p-6"
-                    >
-                      <div className="flex items-start justify-between gap-3">
+                      <article
+                        id={`q-${q.id}`}
+                        key={q.id}
+                        className="editorial-card scroll-mt-40 rounded-2xl bg-[#FFFDFB] p-4 sm:p-6"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap sm:gap-3">
                         <p className="text-[15.5px] leading-relaxed font-bold text-[#3B232B]">
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
@@ -581,12 +581,12 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                     (answers[q.id] as Record<string, boolean> | undefined) || {};
                   const rev = reviewMap.get(q.id);
                   return (
-                    <article
-                      id={`q-${q.id}`}
-                      key={q.id}
-                      className="editorial-card scroll-mt-36 rounded-2xl bg-[#FFFDFB] p-6"
-                    >
-                      <div className="flex items-start justify-between gap-3">
+                      <article
+                        id={`q-${q.id}`}
+                        key={q.id}
+                        className="editorial-card scroll-mt-40 rounded-2xl bg-[#FFFDFB] p-4 sm:p-6"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap sm:gap-3">
                         <p className="text-[15.5px] leading-relaxed font-bold text-[#3B232B]">
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
@@ -619,7 +619,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                                 {opt.text}
                               </p>
 
-                              <div className="flex shrink-0 items-center gap-2">
+                              <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
                                 <button
                                   type="button"
                                   disabled={Boolean(result)}
@@ -635,7 +635,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                                       },
                                     }))
                                   }
-                                  className={`cursor-pointer rounded-lg border px-3.5 py-1.5 text-[13px] font-bold transition-colors disabled:cursor-default ${
+                                  className={`flex-1 cursor-pointer rounded-lg border px-3.5 py-2 text-[13px] font-bold transition-colors disabled:cursor-default sm:flex-none sm:py-1.5 ${
                                     val === true
                                       ? "border-[#BE4B66] bg-[#BE4B66] text-[#FFFDFB]"
                                       : "border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
@@ -658,7 +658,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                                       },
                                     }))
                                   }
-                                  className={`cursor-pointer rounded-lg border px-3.5 py-1.5 text-[13px] font-bold transition-colors disabled:cursor-default ${
+                                  className={`flex-1 cursor-pointer rounded-lg border px-3.5 py-2 text-[13px] font-bold transition-colors disabled:cursor-default sm:flex-none sm:py-1.5 ${
                                     val === false
                                       ? "border-[#3B232B] bg-[#3B232B] text-[#FFFDFB]"
                                       : "border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
@@ -717,12 +717,12 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                       : "";
                   const rev = reviewMap.get(q.id);
                   return (
-                    <article
-                      id={`q-${q.id}`}
-                      key={q.id}
-                      className="editorial-card scroll-mt-36 rounded-2xl bg-[#FFFDFB] p-6"
-                    >
-                      <div className="flex items-start justify-between gap-3">
+                      <article
+                        id={`q-${q.id}`}
+                        key={q.id}
+                        className="editorial-card scroll-mt-40 rounded-2xl bg-[#FFFDFB] p-4 sm:p-6"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap sm:gap-3">
                         <p className="text-[15.5px] leading-relaxed font-bold text-[#3B232B]">
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
@@ -780,7 +780,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleSubmit()}
-                  className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-[#BE4B66] px-8 py-3.5 text-[15.5px] font-bold text-[#FFFDFB] shadow-[0_12px_28px_-10px_rgba(190,75,102,0.5)] hover:bg-[#A63A54]"
+                  className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#BE4B66] px-6 py-3.5 text-[15px] font-bold text-[#FFFDFB] shadow-[0_12px_28px_-10px_rgba(190,75,102,0.5)] hover:bg-[#A63A54] sm:w-auto sm:px-8 sm:text-[15.5px]"
                 >
                   <Send className="h-4.5 w-4.5" />
                   <span>Nộp bài &amp; Xem đáp án chi tiết</span>

@@ -142,7 +142,7 @@ export function CloudCurtainTransition() {
             duration: isParting ? 0.8 : 1.1,
             ease: SILKY_OUT,
           }}
-          className="pointer-events-none absolute top-1/2 left-1/2 h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,253,251,0.95)_0%,rgba(250,243,227,0.75)_42%,rgba(244,210,222,0.28)_72%,transparent_100%)] blur-xl"
+          className="pointer-events-none absolute top-1/2 left-1/2 h-[300px] w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,253,251,0.95)_0%,rgba(250,243,227,0.75)_42%,rgba(244,210,222,0.28)_72%,transparent_100%)] blur-xl sm:h-[440px] sm:w-[440px]"
         />
 
         {/* ============================================================
@@ -160,7 +160,7 @@ export function CloudCurtainTransition() {
             delay: isParting ? 0.1 : 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-8 -left-10 w-[64vw] min-w-[340px]"
+          className="pointer-events-none absolute -inset-y-8 -left-6 w-[58vw] sm:-left-10 sm:w-[64vw] sm:min-w-[340px]"
         >
           <CloudBankSVG
             side="left"
@@ -183,7 +183,7 @@ export function CloudCurtainTransition() {
             delay: isParting ? 0.1 : 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-8 -right-10 w-[64vw] min-w-[340px]"
+          className="pointer-events-none absolute -inset-y-8 -right-6 w-[58vw] sm:-right-10 sm:w-[64vw] sm:min-w-[340px]"
         >
           <CloudBankSVG
             side="right"
@@ -210,7 +210,7 @@ export function CloudCurtainTransition() {
             delay: isParting ? 0.05 : 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-6 -left-6 w-[60vw] min-w-[310px]"
+          className="pointer-events-none absolute -inset-y-6 -left-4 w-[56vw] sm:-left-6 sm:w-[60vw] sm:min-w-[310px]"
         >
           <CloudBankSVG
             side="left"
@@ -234,7 +234,7 @@ export function CloudCurtainTransition() {
             delay: isParting ? 0.05 : 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-6 -right-6 w-[60vw] min-w-[310px]"
+          className="pointer-events-none absolute -inset-y-6 -right-4 w-[56vw] sm:-right-6 sm:w-[60vw] sm:min-w-[310px]"
         >
           <CloudBankSVG
             side="right"
@@ -261,7 +261,7 @@ export function CloudCurtainTransition() {
             delay: 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-4 -left-4 w-[57vw] min-w-[280px]"
+          className="pointer-events-none absolute -inset-y-4 -left-3 w-[54vw] sm:-left-4 sm:w-[57vw] sm:min-w-[280px]"
         >
           <CloudBankSVG
             side="left"
@@ -284,7 +284,7 @@ export function CloudCurtainTransition() {
             delay: 0,
             ease: CLOUD_EASE,
           }}
-          className="pointer-events-none absolute -inset-y-4 -right-4 w-[57vw] min-w-[280px]"
+          className="pointer-events-none absolute -inset-y-4 -right-3 w-[54vw] sm:-right-4 sm:w-[57vw] sm:min-w-[280px]"
         >
           <CloudBankSVG
             side="right"

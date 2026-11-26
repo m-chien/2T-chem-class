@@ -95,12 +95,13 @@ export function BunnyWatermarkPlayer({
           />
         ) : (
           /* Interactive Lecture Preview Canvas (Bunny Stream Ready Shell) */
-          <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#26161C] via-[#1C1216] to-[#2B1B22] p-5 text-[#FFFDFB] sm:p-8">
+          <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#26161C] via-[#1C1216] to-[#2B1B22] p-3 text-[#FFFDFB] sm:p-8">
             {/* Top Subtle Classroom Chalkboard Header */}
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-sans text-[12px] font-bold text-[#FAF3E3] backdrop-blur-xs">
-                <span className="h-2 w-2 rounded-full bg-[#E87A96]" />
-                <span>Bunny Stream HD 1080p · Chế độ xem trước UI</span>
+            <div className="flex items-center justify-between gap-2 sm:gap-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 font-sans text-[10.5px] font-bold text-[#FAF3E3] backdrop-blur-xs sm:px-3 sm:py-1 sm:text-[12px]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#E87A96] sm:h-2 sm:w-2" />
+                <span className="sm:hidden">Bunny HD 1080p · Preview</span>
+                <span className="hidden sm:inline">Bunny Stream HD 1080p · Chế độ xem trước UI</span>
               </span>
               <span className="hidden rounded-full bg-white/10 px-3 py-1 font-mono text-[11.5px] text-white/75 sm:inline-block">
                 ID: {lesson.bunnyVideoId}
@@ -108,21 +109,21 @@ export function BunnyWatermarkPlayer({
             </div>
 
             {/* Center Chemistry Board Preview + Play Trigger */}
-            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+            <div className="mx-auto flex max-w-2xl flex-col items-center px-2 text-center">
               <button
                 type="button"
                 onClick={() => setIsPlaying((prev) => !prev)}
                 aria-label={isPlaying ? "Tạm dừng bài giảng" : "Phát bài giảng"}
-                className="group flex h-16 w-16 cursor-pointer items-center justify-center rounded-full border border-[#FAF3E3]/40 bg-[#BE4B66]/90 text-[#FFFDFB] shadow-[0_0_40px_rgba(190,75,102,0.55)] transition-transform duration-200 hover:scale-108 hover:bg-[#BE4B66] sm:h-18 sm:w-18"
+                className="group flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-[#FAF3E3]/40 bg-[#BE4B66]/90 text-[#FFFDFB] shadow-[0_0_40px_rgba(190,75,102,0.55)] transition-transform duration-200 hover:scale-108 hover:bg-[#BE4B66] sm:h-18 sm:w-18"
               >
                 {isPlaying ? (
-                  <Pause className="h-7 w-7" />
+                  <Pause className="h-5 w-5 sm:h-7 sm:w-7" />
                 ) : (
-                  <Play className="ml-1 h-7 w-7 fill-current" />
+                  <Play className="ml-0.5 h-5 w-5 fill-current sm:ml-1 sm:h-7 sm:w-7" />
                 )}
               </button>
 
-              <p className="mt-4 font-sans text-[16px] leading-snug font-bold text-[#FFFDFB] sm:text-[20px]">
+              <p className="mt-2.5 line-clamp-2 font-sans text-[13.5px] leading-snug font-bold text-[#FFFDFB] sm:mt-4 sm:text-[20px]">
                 {lesson.title}
               </p>
 
@@ -208,7 +209,7 @@ export function BunnyWatermarkPlayer({
           aria-hidden="true"
           animate={{ top: activeZone.top, left: activeZone.left }}
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none absolute z-30 rounded-lg bg-black/28 px-3 py-1 text-[12px] font-bold tracking-wide whitespace-nowrap text-white/65 backdrop-blur-[1px] sm:text-[13px]"
+          className="pointer-events-none absolute z-30 max-w-[82%] truncate rounded-lg bg-black/28 px-2.5 py-0.5 text-[10.5px] font-bold tracking-wide whitespace-nowrap text-white/65 backdrop-blur-[1px] sm:max-w-none sm:px-3 sm:py-1 sm:text-[13px]"
         >
           {watermarkLabel}
         </motion.div>
@@ -216,14 +217,14 @@ export function BunnyWatermarkPlayer({
         {/* Faint Secondary Diagonal Stamp */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-4 bottom-14 z-20 rotate-[-8deg] text-[11px] font-semibold tracking-wider text-white/25"
+          className="pointer-events-none absolute right-3 bottom-12 z-20 rotate-[-8deg] text-[10px] font-semibold tracking-wider text-white/25 sm:right-4 sm:bottom-14 sm:text-[11px]"
         >
           2T CHEM CLASS · {student.phone}
         </div>
       </div>
 
       {/* Bottom Anti-Share Security Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#24161B] px-4 py-2.5 text-[12.5px] font-medium text-[#F3DFE5]">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-[#24161B] px-3 py-2 text-[11.5px] font-medium text-[#F3DFE5] sm:gap-2 sm:px-4 sm:py-2.5 sm:text-[12.5px]">
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck
             className="h-4 w-4 shrink-0 text-[#E6B8C4]"

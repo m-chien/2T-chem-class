@@ -73,48 +73,49 @@ export function ChemToolsClient() {
   const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
   return (
-    <main className="editorial-storybook-bg min-h-[75vh] pb-20 font-sans">
+    <main className="editorial-storybook-bg min-h-[75vh] pb-16 font-sans sm:pb-20">
       {/* Header */}
-      <section className="border-b border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]/45 py-10 lg:py-14">
+      <section className="border-b border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]/45 py-6 sm:py-10 lg:py-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-[14.5px] font-bold text-[#A63A54] hover:text-[#BE4B66]"
+            className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[#A63A54] hover:text-[#BE4B66] sm:text-[14.5px]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Quay lại Trang chủ</span>
           </Link>
 
-          <p className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-bold text-[#A63A54]">
-            <FlaskConical className="h-4 w-4" aria-hidden="true" />
-            <span>Sổ tay tra cứu Hóa học tương tác miễn phí · 2T Chem Class</span>
+          <p className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-bold text-[#A63A54] sm:mt-4 sm:text-[14px]">
+            <FlaskConical className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Sổ tay tra cứu Hóa học miễn phí</span>
           </p>
-          <h1 className="mt-1 font-serif text-[30px] leading-snug font-bold text-[#3B232B] sm:text-[38px]">
+          <h1 className="mt-1 font-serif text-[24px] leading-snug font-bold text-[#3B232B] sm:text-[38px]">
             Công cụ ôn nhanh Hóa 9, 10, 11 &amp; 12
           </h1>
-          <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed font-medium text-[#593D46]">
-            Lật thẻ nhớ màu sắc kết tủa, tra cứu chuỗi phản ứng hữu cơ – vô cơ hay thi nhất và tính nhanh phân tử khối <strong>M</strong> chỉ trong 1 giây.
+          <p className="mt-2 max-w-2xl text-[14px] leading-relaxed font-medium text-[#593D46] sm:mt-2.5 sm:text-[15px]">
+            Lật thẻ nhớ màu kết tủa, tra chuỗi phản ứng hay thi và tính nhanh phân tử khối <strong>M</strong> chỉ trong 1 giây.
           </p>
 
-          {/* 3 Tool Mode Tabs */}
+          {/* 3 Tool Mode Tabs — Crisp 3-Col Segmented Bar on Mobile, Spacious Pills on Desktop */}
           <div
             role="tablist"
             aria-label="Chọn công cụ Hóa học"
-            className="mt-6 flex flex-wrap gap-2.5"
+            className="mt-4 grid grid-cols-3 gap-1.5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-2.5"
           >
             <button
               type="button"
               role="tab"
               aria-selected={tab === "flashcards"}
               onClick={() => setTab("flashcards")}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-bold transition-colors ${
+              className={`inline-flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 text-center text-[12px] font-bold transition-colors sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:py-2.5 sm:text-[14px] ${
                 tab === "flashcards"
-                  ? "bg-[#BE4B66] text-[#FFFDFB]"
+                  ? "bg-[#BE4B66] text-[#FFFDFB] shadow-[0_8px_18px_-8px_rgba(190,75,102,0.55)]"
                   : "border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#3B232B] hover:bg-[#FCEEF2]"
               }`}
             >
-              <Sparkles className="h-4 w-4" />
-              <span>Flashcard Kết tủa &amp; Nhận biết</span>
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="sm:hidden">Flashcard</span>
+              <span className="hidden sm:inline">Flashcard Kết tủa &amp; Nhận biết</span>
             </button>
 
             <button
@@ -122,14 +123,15 @@ export function ChemToolsClient() {
               role="tab"
               aria-selected={tab === "chains"}
               onClick={() => setTab("chains")}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-bold transition-colors ${
+              className={`inline-flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 text-center text-[12px] font-bold transition-colors sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:py-2.5 sm:text-[14px] ${
                 tab === "chains"
-                  ? "bg-[#BE4B66] text-[#FFFDFB]"
+                  ? "bg-[#BE4B66] text-[#FFFDFB] shadow-[0_8px_18px_-8px_rgba(190,75,102,0.55)]"
                   : "border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#3B232B] hover:bg-[#FCEEF2]"
               }`}
             >
-              <GitBranch className="h-4 w-4" />
-              <span>Sơ đồ Chuỗi phản ứng</span>
+              <GitBranch className="h-4 w-4 shrink-0" />
+              <span className="sm:hidden">Chuỗi PƯ</span>
+              <span className="hidden sm:inline">Sơ đồ Chuỗi phản ứng</span>
             </button>
 
             <button
@@ -137,27 +139,28 @@ export function ChemToolsClient() {
               role="tab"
               aria-selected={tab === "periodic"}
               onClick={() => setTab("periodic")}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-bold transition-colors ${
+              className={`inline-flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 text-center text-[12px] font-bold transition-colors sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:py-2.5 sm:text-[14px] ${
                 tab === "periodic"
-                  ? "bg-[#BE4B66] text-[#FFFDFB]"
+                  ? "bg-[#BE4B66] text-[#FFFDFB] shadow-[0_8px_18px_-8px_rgba(190,75,102,0.55)]"
                   : "border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#3B232B] hover:bg-[#FCEEF2]"
               }`}
             >
-              <Atom className="h-4 w-4" />
-              <span>Bảng Tuần Hoàn &amp; Tính nhanh M</span>
+              <Atom className="h-4 w-4 shrink-0" />
+              <span className="sm:hidden">Tuần hoàn</span>
+              <span className="hidden sm:inline">Bảng Tuần Hoàn &amp; Tính nhanh M</span>
             </button>
           </div>
         </div>
       </section>
 
-      <div className="mx-auto max-w-6xl px-4 pt-9 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-9 lg:px-8">
         {/* ====================================================
             TOOL 1: FLASHCARDS (MÀU KẾT TỦA & NHẬN BIẾT)
             ==================================================== */}
         {tab === "flashcards" ? (
-          <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-2">
+          <section className="space-y-4 sm:space-y-6">
+            <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+              <div className="no-scrollbar -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
                 {(
                   [
                     { id: "ALL", label: "Tất cả thẻ" },
@@ -170,7 +173,7 @@ export function ChemToolsClient() {
                     key={item.id}
                     type="button"
                     onClick={() => setFcFilter(item.id)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13.5px] font-bold transition-colors ${
+                    className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors sm:text-[13.5px] ${
                       fcFilter === item.id
                         ? "bg-[#3B232B] text-[#FFFDFB]"
                         : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
@@ -181,12 +184,12 @@ export function ChemToolsClient() {
                 ))}
               </div>
 
-              <span className="rounded-full bg-[#FAF3E3] px-3.5 py-1.5 text-[13px] font-bold text-[#7C5725]">
+              <span className="self-start rounded-full bg-[#FAF3E3] px-3 py-1 text-[12.5px] font-bold text-[#7C5725] sm:self-auto sm:px-3.5 sm:py-1.5 sm:text-[13px]">
                 Đã thuộc: {masteredCount}/{CHEM_FLASHCARDS.length} thẻ
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
               {visibleCards.map((card) => {
                 const flipped = Boolean(flippedIds[card.id]);
                 const mastered = Boolean(masteredIds[card.id]);
@@ -285,8 +288,8 @@ export function ChemToolsClient() {
             TOOL 2: INTERACTIVE REACTION CHAINS
             ==================================================== */}
         {tab === "chains" ? (
-          <section className="space-y-6">
-            <div className="flex flex-wrap gap-2.5">
+          <section className="space-y-4 sm:space-y-6">
+            <div className="no-scrollbar -mx-4 flex flex-nowrap gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
               {REACTION_CHAINS.map((chain) => {
                 const active = chain.id === activeChain.id;
                 return (
@@ -297,16 +300,16 @@ export function ChemToolsClient() {
                       setActiveChainId(chain.id);
                       setActiveStepIdx(0);
                     }}
-                    className={`cursor-pointer rounded-2xl border px-4 py-3 text-left transition-colors ${
+                    className={`shrink-0 cursor-pointer rounded-2xl border px-3.5 py-2.5 text-left transition-colors sm:px-4 sm:py-3 ${
                       active
                         ? "border-[#BE4B66] bg-[#FCEEF2]/80 text-[#3B232B]"
                         : "border-[rgba(190,75,102,0.18)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FDF6F8]"
                     }`}
                   >
-                    <p className="text-[11.5px] font-bold text-[#A63A54]">
+                    <p className="text-[11px] font-bold text-[#A63A54] sm:text-[11.5px]">
                       {chain.gradeLabel}
                     </p>
-                    <p className="mt-0.5 text-[14.5px] font-bold">
+                    <p className="mt-0.5 whitespace-nowrap text-[13.5px] font-bold sm:text-[14.5px]">
                       {chain.nodes.join(" → ")}
                     </p>
                   </button>
@@ -314,33 +317,33 @@ export function ChemToolsClient() {
               })}
             </div>
 
-            <div className="editorial-card rounded-[24px] bg-[#FFFDFB] p-6 sm:p-8">
-              <h2 className="font-serif text-[23px] font-bold text-[#3B232B]">
+            <div className="editorial-card rounded-[20px] bg-[#FFFDFB] p-4.5 sm:rounded-[24px] sm:p-8">
+              <h2 className="font-serif text-[20px] leading-snug font-bold text-[#3B232B] sm:text-[23px]">
                 {activeChain.title}
               </h2>
-              <p className="mt-1 text-[14.5px] font-medium text-[#593D46]">
-                {activeChain.subtitle} — bấm vào từng mũi tên bên dưới để xem phương trình &amp; bẫy hay ra thi.
+              <p className="mt-1 text-[13.5px] font-medium text-[#593D46] sm:text-[14.5px]">
+                {activeChain.subtitle} — chạm vào từng mũi tên bên dưới để xem phương trình &amp; bẫy hay ra thi.
               </p>
 
               {/* Visual Chain Flow */}
-              <div className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-4">
+              <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-3 sm:mt-6 sm:gap-2 sm:p-4">
                 {activeChain.nodes.map((node, idx) => (
-                  <div key={node} className="flex items-center gap-2">
-                    <span className="rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] px-3.5 py-2 font-sans text-[14.5px] font-bold text-[#3B232B] shadow-2xs">
+                  <div key={node} className="flex items-center gap-1.5 sm:gap-2">
+                    <span className="rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] px-2.5 py-1.5 font-sans text-[13px] font-bold text-[#3B232B] shadow-2xs sm:px-3.5 sm:py-2 sm:text-[14.5px]">
                       {node}
                     </span>
                     {idx < activeChain.steps.length ? (
                       <button
                         type="button"
                         onClick={() => setActiveStepIdx(idx)}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[12.5px] font-bold transition-colors ${
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold transition-colors sm:px-3 sm:py-1.5 sm:text-[12.5px] ${
                           activeStepIdx === idx
                             ? "bg-[#BE4B66] text-[#FFFDFB]"
                             : "bg-[#FCEEF2] text-[#A63A54] hover:bg-[#BE4B66] hover:text-[#FFFDFB]"
                         }`}
                       >
                         <span>({idx + 1})</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                       </button>
                     ) : null}
                   </div>
@@ -348,17 +351,17 @@ export function ChemToolsClient() {
               </div>
 
               {/* Active Step Detail Card */}
-              <div className="mt-6 rounded-2xl border border-[rgba(190,75,102,0.2)] bg-gradient-to-br from-[#FDF2F5]/75 via-[#FFFDFB] to-[#FAF3E3]/55 p-6">
-                <span className="rounded-full bg-[#BE4B66] px-3 py-0.5 text-[12px] font-bold text-[#FFFDFB]">
+              <div className="mt-4 rounded-2xl border border-[rgba(190,75,102,0.2)] bg-gradient-to-br from-[#FDF2F5]/75 via-[#FFFDFB] to-[#FAF3E3]/55 p-4 sm:mt-6 sm:p-6">
+                <span className="inline-block rounded-full bg-[#BE4B66] px-3 py-0.5 text-[11.5px] font-bold text-[#FFFDFB] sm:text-[12px]">
                   Phản ứng ({activeStepIdx + 1}): {activeStep.from} → {activeStep.to}
                 </span>
-                <p className="mt-3 text-[14px] font-bold text-[#7C5725]">
+                <p className="mt-2.5 text-[13.5px] font-bold text-[#7C5725] sm:mt-3 sm:text-[14px]">
                   Điều kiện / Tác nhân: {activeStep.reagent}
                 </p>
-                <p className="mt-2 rounded-xl border border-[rgba(190,75,102,0.15)] bg-[#FFFDFB] px-4 py-3 font-mono text-[15.5px] font-bold text-[#3B232B]">
+                <p className="mt-2 overflow-x-auto rounded-xl border border-[rgba(190,75,102,0.15)] bg-[#FFFDFB] px-3.5 py-2.5 font-mono text-[13.5px] font-bold break-words text-[#3B232B] sm:px-4 sm:py-3 sm:text-[15.5px]">
                   {activeStep.equation}
                 </p>
-                <p className="mt-3 text-[14.5px] leading-relaxed font-medium text-[#593D46]">
+                <p className="mt-3 text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:text-[14.5px]">
                   <strong className="text-[#A63A54]">Lưu ý của Cô Thảo:</strong>{" "}
                   {activeStep.trapNote}
                 </p>
@@ -371,17 +374,17 @@ export function ChemToolsClient() {
             TOOL 3: PERIODIC TABLE + FAST MOLAR MASS CALCULATOR
             ==================================================== */}
         {tab === "periodic" ? (
-          <section className="grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
+          <section className="grid grid-cols-1 items-start gap-5 sm:gap-7 lg:grid-cols-12">
             {/* LEFT (7 cols): Interactive Frequent Elements Board */}
-            <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-6 lg:col-span-7">
-              <h2 className="font-serif text-[21px] font-bold text-[#3B232B]">
+            <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-4 sm:p-6 lg:col-span-7">
+              <h2 className="font-serif text-[19px] leading-snug font-bold text-[#3B232B] sm:text-[21px]">
                 28 Nguyên tố xuất hiện 95% trong đề thi Hóa
               </h2>
-              <p className="mt-1 text-[14px] font-medium text-[#593D46]">
+              <p className="mt-1 text-[13.5px] font-medium text-[#593D46] sm:text-[14px]">
                 Chạm vào từng ô nguyên tố để xem nhanh nguyên tử khối M (chuẩn SGK mới), cấu hình electron và hóa trị.
               </p>
 
-              <div className="mt-5 grid grid-cols-4 gap-2 sm:grid-cols-7">
+              <div className="mt-4 grid grid-cols-4 gap-1.5 sm:mt-5 sm:grid-cols-7 sm:gap-2">
                 {PERIODIC_ELEMENTS.map((el) => {
                   const active = el.symbol === selectedEl.symbol;
                   return (

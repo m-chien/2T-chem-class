@@ -102,7 +102,7 @@ export function LoveLetterModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/40 p-4 font-sans backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#3B232B]/40 p-2.5 font-sans backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -112,11 +112,11 @@ export function LoveLetterModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
             transition={{ duration: 0.35, ease: EDITORIAL_EASE }}
-            className="editorial-card relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[24px] bg-[#FFFDFB]"
+            className="editorial-card relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[22px] bg-[#FFFDFB] sm:max-h-[92vh] sm:rounded-[24px]"
           >
-            <div className="flex items-start justify-between border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-r from-[#FCEEF2]/85 via-[#FFFDFB] to-[#FAF3E3]/75 px-6 py-4">
-              <div className="flex items-center gap-3">
-                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full border border-[rgba(200,159,101,0.5)]">
+            <div className="flex items-start justify-between gap-2 border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-r from-[#FCEEF2]/85 via-[#FFFDFB] to-[#FAF3E3]/75 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[rgba(200,159,101,0.5)] sm:h-11 sm:w-11">
                   <Image
                     src={teacherAvatarUrl}
                     alt="Cô Thảo"
@@ -128,12 +128,12 @@ export function LoveLetterModal({
                 <div>
                   <h3
                     id="love-letter-title"
-                    className="font-sans text-[19px] font-bold tracking-normal text-[#3B232B]"
+                    className="font-sans text-[17px] font-bold tracking-normal text-[#3B232B] sm:text-[19px]"
                   >
                     Gửi lời nhắn tới Cô Thảo
                   </h3>
-                  <p className="font-sans text-[13.5px] font-medium text-[#593D46]">
-                    Cô sẽ nhắn Zalo / Messenger trò chuyện cùng em sớm nhất
+                  <p className="font-sans text-[12.5px] font-medium text-[#593D46] sm:text-[13.5px]">
+                    Cô sẽ nhắn Zalo / Messenger sớm nhất
                   </p>
                 </div>
               </div>
@@ -147,7 +147,7 @@ export function LoveLetterModal({
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               {sent ? (
                 <div className="py-4 text-center">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FCEEF2] text-[#BE4B66]">
@@ -171,23 +171,23 @@ export function LoveLetterModal({
                 </div>
               ) : (
                 <>
-                  <div className="mb-5 grid grid-cols-2 gap-2.5">
+                  <div className="mb-4 grid grid-cols-2 gap-2 sm:mb-5 sm:gap-2.5">
                     <a
                       href={MAGIC_STATIONS.direct.messenger}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCEEF2]/80 px-3 py-2.5 text-[13.5px] font-bold text-[#A63A54] transition-colors hover:bg-[#FCEEF2]"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCEEF2]/80 px-2.5 py-2.5 text-[12.5px] font-bold whitespace-nowrap text-[#A63A54] transition-colors hover:bg-[#FCEEF2] sm:px-3 sm:text-[13.5px]"
                     >
-                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                       <span>Nhắn Messenger</span>
                     </a>
                     <a
                       href={MAGIC_STATIONS.direct.zalo}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/85 px-3 py-2.5 text-[13.5px] font-bold text-[#3B232B] transition-colors hover:bg-[#FAF3E3]"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/85 px-2.5 py-2.5 text-[12.5px] font-bold whitespace-nowrap text-[#3B232B] transition-colors hover:bg-[#FAF3E3] sm:px-3 sm:text-[13.5px]"
                     >
-                      <Sparkles className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#8C6530] sm:h-4 sm:w-4" aria-hidden="true" />
                       <span>Zalo {MAGIC_STATIONS.direct.hotlineDisplay}</span>
                     </a>
                   </div>
@@ -324,7 +324,7 @@ export function RoomSyllabusModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/40 p-4 font-sans backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#3B232B]/40 p-2.5 font-sans backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -334,16 +334,16 @@ export function RoomSyllabusModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
             transition={{ duration: 0.35, ease: EDITORIAL_EASE }}
-            className="editorial-card relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[24px] bg-[#FDF9F6]"
+            className="editorial-card relative max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-[22px] bg-[#FDF9F6] sm:max-h-[90vh] sm:rounded-[24px]"
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between border-b border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]/95 px-6 py-4 backdrop-blur-md">
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-2 border-b border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]/95 px-4 py-3.5 backdrop-blur-md sm:px-6 sm:py-4">
               <div>
-                <span className="font-sans text-[13px] font-bold text-[#A63A54]">
+                <span className="font-sans text-[12px] font-bold text-[#A63A54] sm:text-[13px]">
                   Giáo án · {course.alchemyBadge}
                 </span>
                 <h3
                   id="room-syllabus-title"
-                  className="mt-0.5 font-sans text-[21px] font-bold tracking-normal text-[#3B232B]"
+                  className="mt-0.5 font-sans text-[18px] leading-snug font-bold tracking-normal text-[#3B232B] sm:text-[21px]"
                 >
                   {course.roomTitle}
                 </h3>
@@ -358,7 +358,7 @@ export function RoomSyllabusModal({
               </button>
             </div>
 
-            <div className="space-y-5 p-6">
+            <div className="space-y-4 p-4 sm:space-y-5 sm:p-6">
               <p className="font-sans text-[15.5px] leading-snug font-bold not-italic text-[#A63A54]">
                 {course.enchantedSubtitle}
               </p>
@@ -509,7 +509,7 @@ export function EnchantedScrollModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/40 p-4 font-sans backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#3B232B]/40 p-2.5 font-sans backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -519,20 +519,20 @@ export function EnchantedScrollModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
             transition={{ duration: 0.35, ease: EDITORIAL_EASE }}
-            className="editorial-card relative w-full max-w-lg overflow-hidden rounded-[24px] bg-[#FFFDFB]"
+            className="editorial-card relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[22px] bg-[#FFFDFB] sm:rounded-[24px]"
           >
-            <div className="flex items-start justify-between border-b border-[rgba(200,159,101,0.28)] bg-[#FAF3E3]/80 px-6 py-4">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-[rgba(190,75,102,0.3)] bg-[#FFFDFB] px-2 font-sans text-[12.5px] font-bold text-[#A63A54]">
+            <div className="flex items-start justify-between gap-2 border-b border-[rgba(200,159,101,0.28)] bg-[#FAF3E3]/80 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="flex items-start gap-2.5 sm:gap-3">
+                <span className="mt-0.5 flex h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(190,75,102,0.3)] bg-[#FFFDFB] px-2 font-sans text-[12px] font-bold text-[#A63A54] sm:h-10 sm:min-w-10 sm:text-[12.5px]">
                   {scroll.sealSymbol}
                 </span>
                 <div>
-                  <p className="text-[13px] font-bold text-[#A63A54]">
+                  <p className="text-[12px] font-bold text-[#A63A54] sm:text-[13px]">
                     {scroll.code} · {scroll.gradeLabel} · {scroll.categoryLabel}
                   </p>
                   <h3
                     id="scroll-modal-title"
-                    className="mt-0.5 font-sans text-[19px] font-bold tracking-normal text-[#3B232B]"
+                    className="mt-0.5 font-sans text-[17px] leading-snug font-bold tracking-normal text-[#3B232B] sm:text-[19px]"
                   >
                     {scroll.title}
                   </h3>
@@ -548,7 +548,7 @@ export function EnchantedScrollModal({
               </button>
             </div>
 
-            <div className="space-y-4 p-6">
+            <div className="space-y-4 p-4 sm:p-6">
               <p className="text-[15px] leading-relaxed font-medium text-[#593D46]">
                 {scroll.description}
               </p>

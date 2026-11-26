@@ -118,32 +118,33 @@ export function ParentReportClient({ token }: { token: string }) {
   const quizzes = report.snapshot?.quizScores || [];
 
   return (
-    <div className="min-h-screen bg-[#FCF9F7] px-4 py-8 font-sans sm:py-12 print:bg-white print:p-0">
+    <div className="min-h-screen bg-[#FCF9F7] px-3.5 py-5 font-sans sm:px-4 sm:py-12 print:bg-white print:p-0">
       {/* Top Action Bar (hidden when printing) */}
-      <div className="mx-auto mb-5 flex max-w-3xl items-center justify-between gap-3 print:hidden">
+      <div className="mx-auto mb-4 flex max-w-3xl items-center justify-between gap-2 sm:mb-5 sm:gap-3 print:hidden">
         <Link
           href="/"
-          className="text-[14px] font-bold text-[#A63A54] hover:text-[#BE4B66]"
+          className="text-[13.5px] font-bold whitespace-nowrap text-[#A63A54] hover:text-[#BE4B66] sm:text-[14px]"
         >
           ← 2T Chem Class
         </Link>
         <button
           type="button"
           onClick={() => window.print()}
-          className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#BE4B66] px-4 py-2 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+          className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-3.5 py-2 text-[13px] font-bold whitespace-nowrap text-[#FFFDFB] hover:bg-[#A63A54] sm:gap-2 sm:px-4 sm:text-[14px]"
         >
-          <Printer className="h-4 w-4" aria-hidden="true" />
-          <span>In / Lưu PDF gửi Zalo Phụ huynh</span>
+          <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">In / Lưu PDF</span>
+          <span className="hidden sm:inline">In / Lưu PDF gửi Zalo Phụ huynh</span>
         </button>
       </div>
 
       {/* Editorial Storybook Parent Report Card */}
-      <article className="editorial-card mx-auto max-w-3xl overflow-hidden rounded-[28px] border-2 border-[rgba(200,159,101,0.45)] bg-[#FFFDFB] print:rounded-none print:border print:shadow-none">
+      <article className="editorial-card mx-auto max-w-3xl overflow-hidden rounded-[22px] border-2 border-[rgba(200,159,101,0.45)] bg-[#FFFDFB] sm:rounded-[28px] print:rounded-none print:border print:shadow-none">
         {/* Letterhead */}
-        <header className="border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-r from-[#FDF2F5] via-[#FFFDFB] to-[#FAF3E3]/80 px-6 py-7 sm:px-10">
-          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-4">
-              <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-[#C89F65]">
+        <header className="border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-r from-[#FDF2F5] via-[#FFFDFB] to-[#FAF3E3]/80 px-4.5 py-5 sm:px-10 sm:py-7">
+          <div className="flex flex-col items-start justify-between gap-3.5 sm:flex-row sm:items-center sm:gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#C89F65] sm:h-16 sm:w-16">
                 <Image
                   src={teacher.avatarUrl}
                   alt={teacher.name}
@@ -153,29 +154,29 @@ export function ParentReportClient({ token }: { token: string }) {
                 />
               </div>
               <div>
-                <p className="text-[13px] font-bold tracking-wide text-[#A63A54] uppercase">
-                  2T Chem Class · Năm học {teacher.academicYear}
+                <p className="text-[11.5px] font-bold tracking-wide text-[#A63A54] uppercase sm:text-[13px]">
+                  2T Chem Class · {teacher.academicYear}
                 </p>
-                <h1 className="mt-0.5 font-serif text-[25px] leading-tight font-bold text-[#3B232B] sm:text-[29px]">
+                <h1 className="mt-0.5 font-serif text-[21px] leading-tight font-bold text-[#3B232B] sm:text-[29px]">
                   Phiếu Báo Cáo Học Tập
                 </h1>
-                <p className="mt-0.5 text-[14px] font-semibold text-[#593D46]">
-                  Giáo viên phụ trách: {teacher.name}
+                <p className="mt-0.5 text-[13px] font-semibold text-[#593D46] sm:text-[14px]">
+                  GV: {teacher.name}
                 </p>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(200,159,101,0.55)] bg-[#FFFDFB] px-4 py-1.5 text-[13.5px] font-bold text-[#7C5725]">
-              <Calendar className="h-4 w-4" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(200,159,101,0.55)] bg-[#FFFDFB] px-3.5 py-1 text-[12.5px] font-bold text-[#7C5725] sm:px-4 sm:py-1.5 sm:text-[13.5px]">
+              <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>{report.monthLabel}</span>
             </span>
           </div>
         </header>
 
-        <div className="space-y-7 px-6 py-7 sm:px-10 sm:py-8">
+        <div className="space-y-5 px-4.5 py-5 sm:space-y-7 sm:px-10 sm:py-8">
           {/* Student Overview Strip */}
-          <section className="grid grid-cols-1 gap-4 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-5 sm:grid-cols-3">
-            <div>
+          <section className="grid grid-cols-2 gap-3.5 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-4 sm:grid-cols-3 sm:gap-4 sm:p-5">
+            <div className="col-span-2 sm:col-span-1">
               <p className="text-[12.5px] font-semibold text-[#593D46]">
                 Học viên
               </p>

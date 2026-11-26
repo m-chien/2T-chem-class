@@ -131,13 +131,13 @@ export function LoginClient() {
   }
 
   return (
-    <div className="editorial-storybook-bg flex min-h-screen flex-col justify-between px-4 py-8 font-sans">
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+    <div className="editorial-storybook-bg flex min-h-screen flex-col justify-between px-3.5 py-5 font-sans sm:px-4 sm:py-8">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 font-sans text-[18px] font-bold text-[#3B232B]"
+          className="inline-flex items-center gap-2 font-sans text-[16px] font-bold whitespace-nowrap text-[#3B232B] sm:gap-2.5 sm:text-[18px]"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] text-[#BE4B66]">
+          <span className="flex h-8.5 w-8.5 items-center justify-center rounded-full border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] text-[13px] text-[#BE4B66] sm:h-9 sm:w-9">
             2T
           </span>
           <span>
@@ -146,7 +146,7 @@ export function LoginClient() {
         </Link>
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-[14.5px] font-bold text-[#593D46] transition-colors hover:text-[#BE4B66]"
+          className="inline-flex items-center gap-1 text-[13.5px] font-bold whitespace-nowrap text-[#593D46] transition-colors hover:text-[#BE4B66] sm:gap-1.5 sm:text-[14.5px]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Về Trang chủ</span>
@@ -157,11 +157,11 @@ export function LoginClient() {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
-        className="mx-auto my-8 grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-[26px] border border-[rgba(190,75,102,0.18)] bg-[#FFFDFB] shadow-[0_18px_46px_-18px_rgba(59,35,43,0.14)] lg:grid-cols-12"
+        className="mx-auto my-5 grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-[22px] border border-[rgba(190,75,102,0.18)] bg-[#FFFDFB] shadow-[0_18px_46px_-18px_rgba(59,35,43,0.14)] sm:my-8 sm:rounded-[26px] lg:grid-cols-12"
       >
         {/* Left: Login Form */}
-        <div className="p-7 sm:p-10 lg:col-span-7">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3] px-3 py-1 text-[12.5px] font-bold text-[#7C5725]">
+        <div className="p-5 sm:p-10 lg:col-span-7">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3] px-3 py-1 text-[12px] font-bold text-[#7C5725] sm:text-[12.5px]">
             <KeyRound
               className="h-3.5 w-3.5 text-[#8C6530]"
               aria-hidden="true"
@@ -169,10 +169,10 @@ export function LoginClient() {
             <span>Khu vực học viên nội bộ</span>
           </span>
 
-          <h1 className="mt-3 font-serif text-[30px] leading-snug font-bold text-[#3B232B]">
+          <h1 className="mt-2.5 font-serif text-[25px] leading-snug font-bold text-[#3B232B] sm:mt-3 sm:text-[30px]">
             Đăng nhập vào lớp học
           </h1>
-          <p className="mt-1.5 text-[15px] leading-relaxed font-medium text-[#593D46]">
+          <p className="mt-1.5 text-[14px] leading-relaxed font-medium text-[#593D46] sm:text-[15px]">
             Nhập <strong>tên đăng nhập</strong> và <strong>mật khẩu</strong> do Cô Thảo cấp sau khi đăng ký khóa học để xem video bài giảng.
           </p>
 
@@ -298,7 +298,7 @@ export function LoginClient() {
         </div>
 
         {/* Right: Quick Access Panel */}
-        <div className="flex flex-col justify-between border-t border-[rgba(190,75,102,0.14)] bg-[#FDF6F8]/80 p-7 sm:p-9 lg:col-span-5 lg:border-t-0 lg:border-l">
+        <div className="flex flex-col justify-between border-t border-[rgba(190,75,102,0.14)] bg-[#FDF6F8]/80 p-5 sm:p-9 lg:col-span-5 lg:border-t-0 lg:border-l">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFDFB] px-3 py-1 text-[12px] font-bold text-[#A63A54] shadow-xs">
               <Sparkles
