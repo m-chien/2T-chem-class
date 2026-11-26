@@ -3,22 +3,9 @@ import type { NextFunction, Request, Response } from "express";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
 
-type JoseModule = typeof import("jose");
-const dynamicImport = new Function(
-  "specifier",
-  "return import(specifier)",
-) as <T>(specifier: string) => Promise<T>;
-
-let josePromise: Promise<JoseModule> | null = null;
-function getJose(): Promise<JoseModule> {
-  if (!josePromise) {
-    josePromise = dynamicImport<JoseModule>("jose");
-  }
-  return josePromise;
-}
-
 export const SESSION_COOKIE_NAME = "chem2t_session";
 const SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const SESSION_MAX_AGE_SEC = Math.floor(SESSION_MAX_AGE_MS / 1000);
 
 export interface AuthTokenPayload {
   sub: string;
@@ -48,39 +35,80 @@ declare global {
   }
 }
 
-function getJwtSecret(): Uint8Array {
-  const secret =
+function getJwtSecret(): string {
+  return (
     process.env.JWT_SECRET ||
-    "2t-chem-class-dev-only-secret-please-set-env-jwt-secret";
-  return new TextEncoder().encode(secret);
+    "2t-chem-class-dev-only-secret-please-set-env-jwt-secret"
+  );
 }
 
 export function createSessionId(): string {
   return crypto.randomUUID();
 }
 
+function toBase64Url(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function fromBase64Url(input: string): string {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return Buffer.from(padded + "=".repeat(padLen), "base64").toString("utf8");
+}
+
 export async function signSessionToken(
   payload: AuthTokenPayload,
 ): Promise<string> {
-  const { SignJWT } = await getJose();
-  return new SignJWT({
-    role: payload.role,
-    sessionId: payload.sessionId,
-    deviceId: payload.deviceId,
-  })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(payload.sub)
-    .setIssuedAt()
-    .setExpirationTime(process.env.JWT_EXPIRES_IN || "14d")
-    .sign(getJwtSecret());
+  const nowSec = Math.floor(Date.now() / 1000);
+  const headerB64 = toBase64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const bodyB64 = toBase64Url(
+    JSON.stringify({
+      sub: payload.sub,
+      role: payload.role,
+      sessionId: payload.sessionId,
+      deviceId: payload.deviceId,
+      iat: nowSec,
+      exp: nowSec + SESSION_MAX_AGE_SEC,
+    }),
+  );
+  const data = `${headerB64}.${bodyB64}`;
+  const sig = toBase64Url(
+    crypto.createHmac("sha256", getJwtSecret()).update(data).digest(),
+  );
+  return `${data}.${sig}`;
 }
 
 export async function verifySessionToken(
   token: string,
 ): Promise<AuthTokenPayload | null> {
   try {
-    const { jwtVerify } = await getJose();
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [headerB64, bodyB64, sigB64] = parts;
+    const data = `${headerB64}.${bodyB64}`;
+    const expectedSig = toBase64Url(
+      crypto.createHmac("sha256", getJwtSecret()).update(data).digest(),
+    );
+
+    const a = Buffer.from(sigB64);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
+    const payload = JSON.parse(fromBase64Url(bodyB64)) as Record<
+      string,
+      unknown
+    >;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp === "number" && payload.exp < nowSec) {
+      return null;
+    }
+
     if (
       typeof payload.sub !== "string" ||
       typeof payload.sessionId !== "string" ||

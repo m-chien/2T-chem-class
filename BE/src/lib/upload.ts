@@ -2,12 +2,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import multer from "multer";
-
-type VercelBlobModule = typeof import("@vercel/blob");
-const dynamicImportBlob = new Function(
-  "specifier",
-  "return import(specifier)",
-) as <T>(specifier: string) => Promise<T>;
+import { put } from "@vercel/blob";
 
 export const UPLOADS_DIR = path.resolve(process.cwd(), "uploads");
 
@@ -128,7 +123,6 @@ export async function persistUploadedFile(
 
   // 2) Vercel Blob
   if (process.env.BLOB_READ_WRITE_TOKEN) {
-    const { put } = await dynamicImportBlob<VercelBlobModule>("@vercel/blob");
     const blob = await put(`2tchem/${folder}/${filename}`, file.buffer, {
       access: "public",
       contentType: file.mimetype || "application/octet-stream",
