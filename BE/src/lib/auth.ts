@@ -1,8 +1,21 @@
 import crypto from "crypto";
 import type { NextFunction, Request, Response } from "express";
-import { SignJWT, jwtVerify } from "jose";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
+
+type JoseModule = typeof import("jose");
+const dynamicImport = new Function(
+  "specifier",
+  "return import(specifier)",
+) as <T>(specifier: string) => Promise<T>;
+
+let josePromise: Promise<JoseModule> | null = null;
+function getJose(): Promise<JoseModule> {
+  if (!josePromise) {
+    josePromise = dynamicImport<JoseModule>("jose");
+  }
+  return josePromise;
+}
 
 export const SESSION_COOKIE_NAME = "chem2t_session";
 const SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
@@ -49,6 +62,7 @@ export function createSessionId(): string {
 export async function signSessionToken(
   payload: AuthTokenPayload,
 ): Promise<string> {
+  const { SignJWT } = await getJose();
   return new SignJWT({
     role: payload.role,
     sessionId: payload.sessionId,
@@ -65,6 +79,7 @@ export async function verifySessionToken(
   token: string,
 ): Promise<AuthTokenPayload | null> {
   try {
+    const { jwtVerify } = await getJose();
     const { payload } = await jwtVerify(token, getJwtSecret());
     if (
       typeof payload.sub !== "string" ||
