@@ -62,27 +62,34 @@ export function QuizListClient() {
 
   return (
     <main className="editorial-storybook-bg min-h-[72vh] pb-16 font-sans sm:pb-20">
-      <section className="border-b border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]/45 py-6 sm:py-10 lg:py-14">
+      <section className="relative overflow-hidden border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-br from-[#FDF0F4] via-[#FFFDFB] to-[#FAF3E3]/70 py-6 sm:py-10 lg:py-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[#A63A54] transition-colors hover:text-[#BE4B66] sm:text-[14.5px]"
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#8C5A68] sm:text-[13.5px]"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Quay lại Trang chủ</span>
-          </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 font-bold text-[#A63A54] transition-colors hover:text-[#BE4B66]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Trang chủ</span>
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span className="text-[#3B232B]">Phòng Luyện Đề 3 Phần</span>
+          </nav>
 
-          <p className="mt-3 flex items-center gap-1.5 text-[13px] font-bold text-[#A63A54] sm:mt-4 sm:text-[14px]">
+          <p className="mt-3 flex items-center gap-1.5 text-[12.5px] font-bold text-[#A63A54] sm:mt-4 sm:text-[14px]">
             <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Phòng Luyện Đề Online · Chấm điểm tức thì</span>
+            <span>Thi thử Online · Chấm điểm &amp; Lời giải tức thì</span>
           </p>
-          <h1 className="mt-1 font-serif text-[24px] leading-snug font-bold text-[#3B232B] sm:text-[38px]">
-            Luyện đề Hóa chuẩn 3 phần Bộ GD
+          <h1 className="mt-1 text-balance font-serif text-[24px] leading-[1.22] font-bold text-[#3B232B] sm:text-[38px]">
+            Luyện đề Hóa chuẩn 3 phần Bộ GD&amp;ĐT
           </h1>
-          <p className="mt-2 max-w-2xl text-[14px] leading-relaxed font-medium text-[#593D46] sm:mt-2.5 sm:text-[15px]">
+          <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:mt-2.5 sm:text-[15px]">
             Đầy đủ <strong>Phần I (Trắc nghiệm)</strong>,{" "}
             <strong>Phần II (Đúng/Sai 4 ý)</strong> và{" "}
-            <strong>Phần III (Trả lời ngắn)</strong>. Nộp bài xong xem điểm ngay kèm lời giải chi tiết của Cô Thảo!
+            <strong>Phần III (Trả lời ngắn)</strong>. Nộp bài xong xem điểm ngay kèm lời giải chi tiết của Cô Thảo.
           </p>
         </div>
       </section>

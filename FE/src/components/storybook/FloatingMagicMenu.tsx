@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, Phone, X } from "lucide-react";
 import { MAGIC_STATIONS } from "@/data/storybook-data";
@@ -75,11 +75,29 @@ const DOCK_ITEMS: DockItem[] = [
 export function FloatingMagicMenu() {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showMobileFab, setShowMobileFab] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowMobileFab(window.scrollY > 140);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   return (
     <>
-      {/* MOBILE (< sm): Compact Bottom-Right Corner Speed-Dial FAB (Never blocks center content!) */}
-      <div className="fixed right-3.5 bottom-4 z-40 sm:hidden">
+      {/* MOBILE (< sm): Sleek Bottom-Right Speed-Dial FAB (Appears after Hero scroll so Screen 1 stays 100% unobstructed!) */}
+      <AnimatePresence>
+        {showMobileFab ? (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.85, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.85, y: 14 }}
+            transition={{ duration: 0.22 }}
+            className="fixed right-3 bottom-4 z-40 sm:hidden"
+          >
         <AnimatePresence>
           {mobileOpen ? (
             <>
@@ -126,7 +144,7 @@ export function FloatingMagicMenu() {
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((prev) => !prev)}
             whileTap={{ scale: 0.93 }}
-            className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-[#FFFDFB]/80 bg-[#BE4B66] text-[#FFFDFB] shadow-[0_12px_28px_-8px_rgba(190,75,102,0.6)]"
+            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[#FFFDFB]/85 bg-[#BE4B66]/95 text-[#FFFDFB] shadow-[0_10px_24px_-6px_rgba(190,75,102,0.58)] backdrop-blur-xs"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -135,7 +153,9 @@ export function FloatingMagicMenu() {
             )}
           </motion.button>
         </div>
-      </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {/* DESKTOP / TABLET (sm+): Vertical Right-Edge Floating Dock */}
       <motion.aside

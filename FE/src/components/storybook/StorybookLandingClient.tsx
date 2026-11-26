@@ -18,6 +18,7 @@ import { WishJarMilestones } from "@/components/storybook/WishJarMilestones";
 import { MagicRoomsSection } from "@/components/storybook/MagicRoomsSection";
 import { EnchantedShelf } from "@/components/storybook/EnchantedShelf";
 import { LoveLetterBoard } from "@/components/storybook/LoveLetterBoard";
+import { ParentFaqSection } from "@/components/storybook/ParentFaqSection";
 import { FloatingMagicMenu } from "@/components/storybook/FloatingMagicMenu";
 import {
   EnchantedScrollModal,
@@ -284,6 +285,7 @@ export function StorybookLandingClient() {
             openLetterModal("Lớp học trực tiếp tại Đà Nẵng (Hóa & KHTN 9)")
           }
         />
+        <ParentFaqSection onOpenLetterModal={() => openLetterModal()} />
       </main>
 
       <FloatingMagicMenu />

@@ -53,6 +53,16 @@ export function MagicRoomsSection({
   const enrollmentPoster = safePosters[1] ?? safePosters[0];
   const extraPosters = safePosters.slice(2);
 
+  function getCompactMobileTab(course: MagicRoomCourse): {
+    top: string;
+    sub: string;
+  } {
+    if (course.grade === "GRADE_12") return { top: "Lớp 12", sub: "2K9 XPS" };
+    if (course.grade === "GRADE_11") return { top: "Lớp 11", sub: "2K10" };
+    if (course.grade === "GRADE_10") return { top: "Lớp 10", sub: "2K11" };
+    return { top: "Lớp 9", sub: "KHTN" };
+  }
+
   return (
     <section
       id="cac-lop-hoc"
@@ -60,35 +70,74 @@ export function MagicRoomsSection({
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Left-Aligned Editorial Header */}
-        <RevealSection className="flex flex-col justify-between gap-2.5 sm:gap-4 md:flex-row md:items-end">
+        <RevealSection className="flex flex-col justify-between gap-2 sm:gap-4 md:flex-row md:items-end">
           <div className="max-w-2xl">
             <p className="font-sans text-[13px] font-bold text-[#A63A54] sm:text-[14px]">
               Chương trình năm học {academicYear}
             </p>
-            <h2 className="mt-1 font-serif text-[25px] leading-snug font-bold tracking-normal text-[#3B232B] sm:mt-1.5 sm:text-[36px]">
+            <h2 className="mt-1 text-balance font-serif text-[24px] leading-snug font-bold tracking-normal text-[#3B232B] sm:mt-1.5 sm:text-[36px]">
               Các lớp học Hóa &amp; KHTN cùng Cô Thảo
             </h2>
           </div>
-          <p className="max-w-sm font-sans text-[14px] leading-relaxed font-medium text-[#593D46] sm:text-[15px]">
+          <p className="max-w-sm font-sans text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:text-[15px]">
             Chọn đúng khối lớp để xem lịch học, nội dung trọng tâm và giáo án chi tiết.
           </p>
         </RevealSection>
 
-        {/* INTERACTIVE 2-PAGE NOTEBOOK SPREAD (Compact 2x2 Picker on Mobile, 5:7 Spread on Desktop) */}
-        <RevealSection delay={0.08} className="mt-6 sm:mt-10">
+        {/* INTERACTIVE 2-PAGE NOTEBOOK SPREAD (Crisp 4-Col Pill Switcher on Mobile — ZERO Truncation!) */}
+        <RevealSection delay={0.08} className="mt-5 sm:mt-10">
           <div className="editorial-card overflow-hidden rounded-[22px] bg-[#FFFDFB] sm:rounded-[26px]">
             <div className="grid grid-cols-1 lg:grid-cols-12">
-              {/* LEFT PAGE: Compact 2x2 Tile Switcher on Mobile, Vertical Index on Desktop */}
+              {/* MOBILE (< lg): Ultra-Clean 4-Column Segmented Pill Bar */}
+              <div
+                role="tablist"
+                aria-label="Chọn khối lớp học"
+                className="border-b border-[rgba(190,75,102,0.14)] bg-[#FDF6F8]/80 p-2.5 lg:hidden"
+              >
+                <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#F6E4EA]/85 p-1">
+                  {safeCourses.slice(0, 4).map((course) => {
+                    const isSelected = course.id === activeCourse.id;
+                    const compact = getCompactMobileTab(course);
+                    return (
+                      <button
+                        key={course.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setActiveId(course.id)}
+                        className={`flex cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-2 text-center transition-all ${
+                          isSelected
+                            ? "bg-[#BE4B66] text-[#FFFDFB] shadow-[0_6px_16px_-6px_rgba(190,75,102,0.65)]"
+                            : "text-[#593D46] hover:bg-white/60"
+                        }`}
+                      >
+                        <span className="text-[13px] leading-tight font-bold whitespace-nowrap">
+                          {compact.top}
+                        </span>
+                        <span
+                          className={`mt-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap ${
+                            isSelected ? "text-[#FAF3E3]" : "text-[#8C5A68]"
+                          }`}
+                        >
+                          {compact.sub}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* DESKTOP (lg+): Vertical Editorial Index */}
               <div
                 role="tablist"
                 aria-label="Danh sách các lớp học của Cô Thảo"
-                className="border-b border-[rgba(190,75,102,0.14)] bg-[#FDF6F8]/75 p-2.5 sm:p-5 lg:col-span-5 lg:border-r lg:border-b-0 lg:p-6"
+                className="hidden border-r border-[rgba(190,75,102,0.14)] bg-[#FDF6F8]/75 p-6 lg:col-span-5 lg:block"
               >
-                <p className="mb-2 px-1.5 font-sans text-[11.5px] font-bold tracking-wide text-[#8C5A68] uppercase sm:mb-3 sm:px-3 sm:text-[12.5px]">
+                <p className="mb-3 px-3 font-sans text-[12.5px] font-bold tracking-wide text-[#8C5A68] uppercase">
                   Chọn khối lớp
                 </p>
 
-                <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-col lg:gap-2">
+                <div className="flex flex-col gap-2">
                   {safeCourses.map((course, idx) => {
                     const isSelected = course.id === activeCourse.id;
                     return (
@@ -98,13 +147,12 @@ export function MagicRoomsSection({
                         role="tab"
                         aria-selected={isSelected}
                         onClick={() => setActiveId(course.id)}
-                        className={`relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 text-left transition-colors sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3.5 ${
+                        className={`relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors ${
                           isSelected
                             ? "text-[#3B232B]"
-                            : "bg-white/45 text-[#593D46] hover:bg-white/75 hover:text-[#3B232B] lg:bg-transparent"
+                            : "text-[#593D46] hover:bg-white/75 hover:text-[#3B232B]"
                         }`}
                       >
-                        {/* Animated Active Sheet Indicator */}
                         {isSelected ? (
                           <motion.span
                             layoutId="activeClassTab"
@@ -113,13 +161,13 @@ export function MagicRoomsSection({
                               stiffness: 280,
                               damping: 28,
                             }}
-                            className="absolute inset-0 rounded-xl border border-[rgba(190,75,102,0.3)] bg-[#FFFDFB] shadow-[0_8px_20px_-10px_rgba(190,75,102,0.22)] sm:rounded-2xl"
+                            className="absolute inset-0 rounded-2xl border border-[rgba(190,75,102,0.3)] bg-[#FFFDFB] shadow-[0_8px_20px_-10px_rgba(190,75,102,0.22)]"
                           />
                         ) : null}
 
-                        <div className="relative z-10 flex min-w-0 items-center gap-2 sm:gap-3.5">
+                        <div className="relative z-10 flex min-w-0 items-center gap-3.5">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-sans text-[11.5px] font-bold transition-colors sm:h-9 sm:w-9 sm:text-[13.5px] ${
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-sans text-[13.5px] font-bold transition-colors ${
                               isSelected
                                 ? "bg-[#BE4B66] text-[#FFFDFB]"
                                 : "bg-[#FAF3E3] text-[#8C6530]"
@@ -128,17 +176,17 @@ export function MagicRoomsSection({
                             0{idx + 1}
                           </span>
                           <div className="min-w-0">
-                            <p className="truncate font-sans text-[13.5px] font-bold sm:text-[16px]">
+                            <p className="truncate font-sans text-[16px] font-bold">
                               {course.shortTabLabel}
                             </p>
-                            <p className="mt-0.5 truncate font-sans text-[11.5px] font-medium text-[#593D46] sm:text-[13px]">
+                            <p className="mt-0.5 truncate font-sans text-[13px] font-medium text-[#593D46]">
                               {course.alchemyBadge}
                             </p>
                           </div>
                         </div>
 
                         <ChevronRight
-                          className={`relative z-10 hidden h-4.5 w-4.5 shrink-0 transition-transform lg:block ${
+                          className={`relative z-10 h-4.5 w-4.5 shrink-0 transition-transform ${
                             isSelected
                               ? "translate-x-0.5 text-[#BE4B66]"
                               : "text-[#8C5A68]/50"
@@ -260,7 +308,7 @@ export function MagicRoomsSection({
             </p>
           </RevealSection>
 
-          {/* Wide Panoramic Banner */}
+          {/* Wide Panoramic Banner (Unobstructed Artwork on Mobile!) */}
           <RevealSection delay={0.06} className="mt-4 sm:mt-6">
             <button
               type="button"
@@ -271,7 +319,7 @@ export function MagicRoomsSection({
                   title: `2T Chem Class – Khai giảng năm học ${academicYear}`,
                 })
               }
-              className="editorial-card group relative block w-full cursor-pointer overflow-hidden rounded-[18px] p-1.5 sm:rounded-[22px] sm:p-3"
+              className="editorial-card group relative block w-full cursor-pointer overflow-hidden rounded-[18px] p-1.5 text-left sm:rounded-[22px] sm:p-3"
             >
               <div className="relative aspect-[2.68/1] w-full overflow-hidden rounded-[13px] bg-[#FCEEF2] sm:rounded-[16px]">
                 <Image
@@ -281,8 +329,14 @@ export function MagicRoomsSection({
                   sizes="(max-width: 1152px) 96vw, 1120px"
                   className="object-cover transition-transform duration-500 group-hover:scale-[1.015]"
                 />
-                <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-[#FFFDFB]/92 px-2.5 py-1 font-sans text-[11px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:right-3 sm:bottom-3 sm:gap-1.5 sm:px-3.5 sm:py-1.5 sm:text-[12.5px]">
-                  <ZoomIn className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#3B232B]/55 text-[#FFFDFB] backdrop-blur-xs sm:hidden"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </span>
+                <span className="absolute right-3 bottom-3 hidden items-center gap-1.5 rounded-full bg-[#FFFDFB]/94 px-3.5 py-1.5 font-sans text-[12.5px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:inline-flex">
+                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Phóng to</span>
                 </span>
               </div>
@@ -316,18 +370,39 @@ export function MagicRoomsSection({
                     sizes="(max-width: 1024px) 94vw, 640px"
                     className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                   />
-                  <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-[#FFFDFB]/94 px-2.5 py-1 font-sans text-[11.5px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:right-3 sm:bottom-3 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[12.5px]">
-                    <ZoomIn className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2.5 right-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3B232B]/55 text-[#FFFDFB] backdrop-blur-xs sm:hidden"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="absolute right-3 bottom-3 hidden items-center gap-1.5 rounded-full bg-[#FFFDFB]/94 px-3 py-1.5 font-sans text-[12.5px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:inline-flex">
+                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Xem lịch học</span>
                   </span>
                 </button>
-                <div className="mt-3 px-1 sm:mt-4">
-                  <h4 className="font-sans text-[16px] font-bold text-[#3B232B] sm:text-[17.5px]">
-                    {schedulePoster.title}
-                  </h4>
-                  <p className="mt-0.5 font-sans text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:mt-1 sm:text-[14.5px]">
-                    {schedulePoster.subtitle}
-                  </p>
+                <div className="mt-3 flex items-start justify-between gap-2 px-1 sm:mt-4">
+                  <div className="min-w-0">
+                    <h4 className="font-sans text-[15.5px] font-bold text-[#3B232B] sm:text-[17.5px]">
+                      {schedulePoster.title}
+                    </h4>
+                    <p className="mt-0.5 font-sans text-[13px] leading-relaxed font-medium text-[#593D46] sm:mt-1 sm:text-[14.5px]">
+                      {schedulePoster.subtitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onZoomPoster({
+                        src: schedulePoster.imageSrc,
+                        alt: schedulePoster.imageAlt,
+                        title: schedulePoster.title,
+                      })
+                    }
+                    className="shrink-0 rounded-full bg-[#FCEEF2] px-2.5 py-1 text-[11.5px] font-bold text-[#A63A54] sm:hidden"
+                  >
+                    Phóng to
+                  </button>
                 </div>
               </div>
             </RevealSection>
@@ -357,18 +432,39 @@ export function MagicRoomsSection({
                     sizes="(max-width: 1024px) 94vw, 440px"
                     className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                   />
-                  <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-[#FFFDFB]/94 px-2.5 py-1 font-sans text-[11.5px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:right-3 sm:bottom-3 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[12.5px]">
-                    <ZoomIn className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2.5 right-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3B232B]/55 text-[#FFFDFB] backdrop-blur-xs sm:hidden"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="absolute right-3 bottom-3 hidden items-center gap-1.5 rounded-full bg-[#FFFDFB]/94 px-3 py-1.5 font-sans text-[12.5px] font-bold text-[#3B232B] shadow-sm transition-colors group-hover:bg-[#BE4B66] group-hover:text-[#FFFDFB] sm:inline-flex">
+                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Xem chi tiết</span>
                   </span>
                 </button>
-                <div className="mt-3 px-1 sm:mt-4">
-                  <h4 className="font-sans text-[16px] font-bold text-[#3B232B] sm:text-[17.5px]">
-                    {enrollmentPoster.title}
-                  </h4>
-                  <p className="mt-0.5 font-sans text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:mt-1 sm:text-[14.5px]">
-                    {enrollmentPoster.subtitle}
-                  </p>
+                <div className="mt-3 flex items-start justify-between gap-2 px-1 sm:mt-4">
+                  <div className="min-w-0">
+                    <h4 className="font-sans text-[15.5px] font-bold text-[#3B232B] sm:text-[17.5px]">
+                      {enrollmentPoster.title}
+                    </h4>
+                    <p className="mt-0.5 font-sans text-[13px] leading-relaxed font-medium text-[#593D46] sm:mt-1 sm:text-[14.5px]">
+                      {enrollmentPoster.subtitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onZoomPoster({
+                        src: enrollmentPoster.imageSrc,
+                        alt: enrollmentPoster.imageAlt,
+                        title: enrollmentPoster.title,
+                      })
+                    }
+                    className="shrink-0 rounded-full bg-[#FCEEF2] px-2.5 py-1 text-[11.5px] font-bold text-[#A63A54] sm:hidden"
+                  >
+                    Phóng to
+                  </button>
                 </div>
               </div>
             </RevealSection>
