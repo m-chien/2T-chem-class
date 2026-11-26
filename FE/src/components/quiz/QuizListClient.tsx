@@ -72,7 +72,7 @@ export function QuizListClient() {
             <span>Quay lại Trang chủ</span>
           </Link>
 
-          <p className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-bold text-[#A63A54] sm:mt-4 sm:text-[14px]">
+          <p className="mt-3 flex items-center gap-1.5 text-[13px] font-bold text-[#A63A54] sm:mt-4 sm:text-[14px]">
             <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Phòng Luyện Đề Online · Chấm điểm tức thì</span>
           </p>

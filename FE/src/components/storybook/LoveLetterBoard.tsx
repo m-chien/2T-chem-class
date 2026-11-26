@@ -203,37 +203,40 @@ export function LoveLetterBoard({ onOpenLetterModal }: LoveLetterBoardProps) {
                 </div>
               </div>
 
-              {/* Right: Clean Symmetric 2-Col Grid on Mobile, Flexible Inline Chips on Tablet/Desktop */}
+              {/* Right: Balanced Rows on Mobile (3 Social + 2 Zalo + Full CTA), Flexible Inline Chips on Tablet/Desktop */}
               <div className="lg:col-span-7">
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
+                <div className="grid grid-cols-6 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
                   <a
                     href={MAGIC_STATIONS.tiktok.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-3 py-2.5 font-sans text-[13px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
+                    className="col-span-2 inline-flex items-center justify-center gap-1 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2 py-2.5 font-sans text-[12.5px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
                   >
-                    <span className="truncate">TikTok Mẹo Hóa</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="sm:hidden">TikTok</span>
+                    <span className="hidden sm:inline">TikTok Mẹo Hóa</span>
+                    <ExternalLink className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                   </a>
                   <a
                     href={MAGIC_STATIONS.facebook.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-3 py-2.5 font-sans text-[13px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
+                    className="col-span-2 inline-flex items-center justify-center gap-1 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2 py-2.5 font-sans text-[12.5px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
                   >
                     <Users className="h-3.5 w-3.5 shrink-0 text-[#BE4B66] sm:h-4 sm:w-4" aria-hidden="true" />
-                    <span className="truncate">Fanpage &amp; FB</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="sm:hidden">Facebook</span>
+                    <span className="hidden sm:inline">Fanpage &amp; Group FB</span>
+                    <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
                   </a>
                   <a
                     href={MAGIC_STATIONS.youtube.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-3 py-2.5 font-sans text-[13px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
+                    className="col-span-2 inline-flex items-center justify-center gap-1 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2 py-2.5 font-sans text-[12.5px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54] sm:rounded-full sm:px-4 sm:text-[14px]"
                   >
                     <Youtube className="h-3.5 w-3.5 shrink-0 text-[#BE4B66] sm:h-4 sm:w-4" aria-hidden="true" />
-                    <span className="truncate">YouTube Đề</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="sm:hidden">YouTube</span>
+                    <span className="hidden sm:inline">YouTube Chữa Đề</span>
+                    <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
                   </a>
                   {MAGIC_STATIONS.zaloGroups.map((group) => (
                     <a
@@ -241,20 +244,20 @@ export function LoveLetterBoard({ onOpenLetterModal }: LoveLetterBoardProps) {
                       href={group.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/80 px-3 py-2.5 font-sans text-[13px] font-bold text-[#3B232B] transition-colors hover:bg-[#FAF3E3] sm:rounded-full sm:px-4 sm:text-[14px]"
+                      className="col-span-3 inline-flex items-center justify-center gap-1 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/80 px-2.5 py-2.5 font-sans text-[12px] font-bold text-[#3B232B] transition-colors hover:bg-[#FAF3E3] sm:gap-1.5 sm:rounded-full sm:px-4 sm:text-[14px]"
                     >
                       <MessageCircle
                         className="h-3.5 w-3.5 shrink-0 text-[#8C6530] sm:h-4 sm:w-4"
                         aria-hidden="true"
                       />
-                      <span className="truncate">{group.label}</span>
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{group.label.replace(/^Nhóm\s+/i, "")}</span>
+                      <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
                     </a>
                   ))}
                   <button
                     type="button"
                     onClick={onOpenLetterModal}
-                    className="btn-shimmer col-span-2 inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-3 font-sans text-[14px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:col-span-1 sm:rounded-full sm:py-2.5"
+                    className="btn-shimmer col-span-6 inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-3 font-sans text-[14px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:rounded-full sm:py-2.5"
                   >
                     <span>Đăng ký học thử ngay</span>
                   </button>

@@ -158,12 +158,15 @@ export function HeroStorybook({
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#3B232B]/50 via-[#3B232B]/10 to-transparent sm:h-28"
                     />
-                    <div className="absolute inset-x-2.5 bottom-2.5 rounded-xl border border-white/60 bg-[#FFFDFB]/94 px-2.5 py-1.5 text-center backdrop-blur-md sm:inset-x-3 sm:bottom-3 sm:rounded-2xl sm:px-3.5 sm:py-2.5">
-                      <p className="font-sans text-[13.5px] font-bold text-[#3B232B] sm:text-[15.5px]">
+                    <div className="absolute inset-x-2 bottom-2 rounded-xl border border-white/60 bg-[#FFFDFB]/94 px-2.5 py-1.5 text-center backdrop-blur-md sm:inset-x-3 sm:bottom-3 sm:rounded-2xl sm:px-3.5 sm:py-2.5">
+                      <p className="truncate font-sans text-[13.5px] font-bold text-[#3B232B] sm:text-[15.5px]">
                         Cô Huỳnh Thị Thu Thảo
                       </p>
-                      <p className="mt-0.5 font-sans text-[11.5px] font-semibold text-[#A63A54] sm:text-[13px]">
-                        Giáo viên Hóa học · 2T Chem Class
+                      <p className="mt-0.5 truncate whitespace-nowrap font-sans text-[11px] font-semibold text-[#A63A54] sm:text-[13px]">
+                        <span className="sm:hidden">GV Hóa học · 2T Chem Class</span>
+                        <span className="hidden sm:inline">
+                          Giáo viên Hóa học · 2T Chem Class
+                        </span>
                       </p>
                     </div>
                   </div>

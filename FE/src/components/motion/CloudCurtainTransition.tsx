@@ -96,10 +96,10 @@ export function CloudCurtainTransition() {
     hasPlayedOpeningInTab = true;
 
     // Timing:
-    // Full Opening: 1.05s bubbling flask & golden orbital shimmer -> 1.15s 3-layer parallax cloud parting
-    // Page Switch:  0.22s soft flask poise -> 0.78s silky cloud veil parting
-    const partAtMs = isFullOpening ? 1050 : 280;
-    const doneAtMs = isFullOpening ? 2250 : 1140;
+    // Full Opening: snappy bubbling flask -> silky 3-layer parallax cloud parting
+    // Page Switch:  0.2s soft flask poise -> 0.65s cloud veil parting
+    const partAtMs = isFullOpening ? 780 : 220;
+    const doneAtMs = isFullOpening ? 1720 : 960;
 
     const partTimer = window.setTimeout(() => setPhase("parting"), partAtMs);
     const doneTimer = window.setTimeout(() => setPhase("done"), doneAtMs);
