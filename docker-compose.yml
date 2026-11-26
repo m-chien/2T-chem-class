@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: chem2t-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chem2t_strong_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-chem_class_2t}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-chem_class_2t}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  be:
+    build:
+      context: ./BE
+      dockerfile: Dockerfile
+    container_name: chem2t-be
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      NODE_ENV: production
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-chem2t_strong_pass}@postgres:5432/${POSTGRES_DB:-chem_class_2t}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-replace-with-strong-32-char-random-secret-key}
+      BUNNY_LIBRARY_ID: ${BUNNY_LIBRARY_ID:-}
+      BUNNY_TOKEN_AUTH_KEY: ${BUNNY_TOKEN_AUTH_KEY:-}
+    ports:
+      - "4000:4000"
+    volumes:
+      - be_uploads:/app/uploads
+
+  fe:
+    build:
+      context: ./FE
+      dockerfile: Dockerfile
+      args:
+        BACKEND_URL: http://be:4000
+    container_name: chem2t-fe
+    restart: unless-stopped
+    depends_on:
+      - be
+    environment:
+      BACKEND_URL: http://be:4000
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres_data:
+  be_uploads:

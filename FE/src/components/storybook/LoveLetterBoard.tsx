@@ -1,0 +1,269 @@
+"use client";
+
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Users,
+  Youtube,
+} from "lucide-react";
+import {
+  MAGIC_STATIONS,
+  STICKY_NOTE_FEEDBACKS,
+} from "@/data/storybook-data";
+import {
+  EDITORIAL_EASE,
+  RevealSection,
+} from "@/components/motion/StorybookMotion";
+
+const FEATURED_REVIEW = STICKY_NOTE_FEEDBACKS[0];
+const OTHER_REVIEWS = STICKY_NOTE_FEEDBACKS.slice(1);
+
+interface LoveLetterBoardProps {
+  onOpenLetterModal: () => void;
+}
+
+/**
+ * Editorial Featured Pull-Quote + Paged Review Strip + Compact Contact Band
+ * (Replaces Repetitive 3x3 Sticky Grid & 4-Box Social Row!)
+ */
+export function LoveLetterBoard({ onOpenLetterModal }: LoveLetterBoardProps) {
+  const [pageIndex, setPageIndex] = useState(0);
+  const totalPages = Math.ceil(OTHER_REVIEWS.length / 2);
+
+  const visiblePair = OTHER_REVIEWS.slice(pageIndex * 2, pageIndex * 2 + 2);
+
+  function goPrev() {
+    setPageIndex((prev) => (prev === 0 ? totalPages - 1 : prev - 1));
+  }
+
+  function goNext() {
+    setPageIndex((prev) => (prev + 1) % totalPages);
+  }
+
+  return (
+    <section
+      id="cam-nhan"
+      className="relative scroll-mt-24 bg-[#FCF9F7] py-18 lg:py-24"
+    >
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        {/* Heading + Carousel Controls */}
+        <RevealSection className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div className="max-w-xl">
+            <p className="font-sans text-[14px] font-bold text-[#A63A54]">
+              Cảm nhận từ lớp học
+            </p>
+            {/* LORA SERIF H2 */}
+            <h2 className="mt-1.5 font-serif text-[30px] leading-snug font-bold tracking-normal text-[#3B232B] sm:text-[36px]">
+              Học sinh &amp; phụ huynh nói gì về Cô Thảo
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="Xem nhận xét trước"
+              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#3B232B] transition-colors hover:bg-[#FCEEF2] hover:text-[#BE4B66]"
+            >
+              <ChevronLeft className="h-4.5 w-4.5" />
+            </button>
+            <span className="min-w-12 text-center font-sans text-[13.5px] font-bold text-[#593D46]">
+              {pageIndex + 1} / {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="Xem nhận xét tiếp theo"
+              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#3B232B] transition-colors hover:bg-[#FCEEF2] hover:text-[#BE4B66]"
+            >
+              <ChevronRight className="h-4.5 w-4.5" />
+            </button>
+          </div>
+        </RevealSection>
+
+        {/* TOP: Featured Magazine Pull-Quote Story (Bảo Uyên - Giải Nhất HSG) */}
+        <RevealSection delay={0.06} className="mt-10">
+          <figure className="relative rounded-[24px] border border-[rgba(190,75,102,0.18)] bg-[#FDF2F5]/75 px-6 py-7 sm:px-10 sm:py-9">
+            <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-8">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-block rounded-full bg-[#FFFDFB] px-3 py-1 font-sans text-[12.5px] font-bold text-[#A63A54] shadow-xs">
+                    {FEATURED_REVIEW.scoreSeal}
+                  </span>
+                  {FEATURED_REVIEW.oneWordTag ? (
+                    <span className="inline-block rounded-full border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3] px-3 py-1 font-sans text-[12.5px] font-bold text-[#7C5725]">
+                      {FEATURED_REVIEW.oneWordTag}
+                    </span>
+                  ) : null}
+                </div>
+                <blockquote className="mt-4 font-sans text-[15.5px] leading-relaxed font-semibold not-italic tracking-normal text-[#3B232B] sm:text-[16.5px]">
+                  &ldquo;{FEATURED_REVIEW.content}&rdquo;
+                </blockquote>
+              </div>
+              <figcaption className="border-t border-[rgba(190,75,102,0.16)] pt-4 lg:col-span-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+                <p className="font-sans text-[18px] font-bold text-[#3B232B]">
+                  {FEATURED_REVIEW.studentName}
+                </p>
+                <p className="mt-1 font-sans text-[14.5px] font-medium text-[#593D46]">
+                  {FEATURED_REVIEW.cohortLabel}
+                </p>
+              </figcaption>
+            </div>
+          </figure>
+        </RevealSection>
+
+        {/* MIDDLE: Paged Horizontal Review Reel (7 Remaining Real Student Feedbacks) */}
+        <div className="mt-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={pageIndex}
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.35, ease: EDITORIAL_EASE }}
+              className={`grid grid-cols-1 gap-6 ${
+                visiblePair.length === 1 ? "md:grid-cols-1" : "md:grid-cols-2"
+              }`}
+            >
+              {visiblePair.map((note) => (
+                <figure
+                  key={note.id}
+                  className="editorial-card flex flex-col justify-between rounded-[22px] bg-[#FFFDFB] p-6 sm:p-7"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-block rounded-full bg-[#FCEEF2] px-3 py-0.5 font-sans text-[12.5px] font-bold text-[#A63A54]">
+                        {note.scoreSeal}
+                      </span>
+                      {note.oneWordTag ? (
+                        <span className="inline-block rounded-full bg-[#FAF3E3] px-3 py-0.5 font-sans text-[12.5px] font-bold text-[#7C5725]">
+                          {note.oneWordTag}
+                        </span>
+                      ) : null}
+                    </div>
+                    <blockquote className="mt-3.5 font-sans text-[15px] leading-relaxed font-medium not-italic tracking-normal text-[#3B232B]">
+                      &ldquo;{note.content}&rdquo;
+                    </blockquote>
+                  </div>
+
+                  <figcaption className="mt-5 flex items-center justify-between border-t border-[rgba(190,75,102,0.12)] pt-3.5">
+                    <div>
+                      <p className="font-sans text-[15.5px] font-bold text-[#3B232B]">
+                        {note.studentName}
+                      </p>
+                      <p className="font-sans text-[13.5px] font-medium text-[#593D46]">
+                        {note.cohortLabel}
+                      </p>
+                    </div>
+                  </figcaption>
+                </figure>
+              ))}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* BOTTOM: Compact Unified Community & Contact Strip (No 4-Box Grid!) */}
+        <RevealSection delay={0.1} className="mt-16">
+          <div className="editorial-card rounded-[24px] bg-[#FFFDFB] px-6 py-7 sm:px-9 sm:py-8">
+            <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+              {/* Left: Direct Đà Nẵng Address & Hotline */}
+              <div className="lg:col-span-5">
+                <p className="font-sans text-[13.5px] font-bold text-[#A63A54]">
+                  Kết nối nhanh cùng Cô Thảo
+                </p>
+                <h3 className="mt-1 font-sans text-[22px] font-bold text-[#3B232B]">
+                  Nhắn tin tư vấn &amp; Tham gia nhóm học tập
+                </h3>
+                <div className="mt-4 space-y-2 font-sans text-[14.5px] font-medium text-[#593D46]">
+                  <p className="flex items-start gap-2">
+                    <MapPin
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#BE4B66]"
+                      aria-hidden="true"
+                    />
+                    <span>{MAGIC_STATIONS.direct.address}</span>
+                  </p>
+                  <p className="flex items-center gap-2">
+                    <Phone
+                      className="h-4 w-4 shrink-0 text-[#BE4B66]"
+                      aria-hidden="true"
+                    />
+                    <a
+                      href={MAGIC_STATIONS.direct.hotline}
+                      className="font-bold text-[#3B232B] hover:text-[#BE4B66]"
+                    >
+                      {MAGIC_STATIONS.direct.hotlineDisplay} (Zalo / Hotline)
+                    </a>
+                  </p>
+                </div>
+              </div>
+
+              {/* Right: Clean Inline Channel Chips */}
+              <div className="lg:col-span-7">
+                <div className="flex flex-wrap gap-2.5">
+                  <a
+                    href={MAGIC_STATIONS.tiktok.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-4 py-2.5 font-sans text-[14px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
+                  >
+                    <span>TikTok Mẹo Hóa</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  <a
+                    href={MAGIC_STATIONS.facebook.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-4 py-2.5 font-sans text-[14px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
+                  >
+                    <Users className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
+                    <span>Fanpage &amp; Group FB</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  <a
+                    href={MAGIC_STATIONS.youtube.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-4 py-2.5 font-sans text-[14px] font-bold text-[#3B232B] transition-colors hover:border-[#BE4B66] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
+                  >
+                    <Youtube className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
+                    <span>YouTube Chữa Đề</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  {MAGIC_STATIONS.zaloGroups.map((group) => (
+                    <a
+                      key={group.label}
+                      href={group.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/80 px-4 py-2.5 font-sans text-[14px] font-bold text-[#3B232B] transition-colors hover:bg-[#FAF3E3]"
+                    >
+                      <MessageCircle
+                        className="h-4 w-4 text-[#8C6530]"
+                        aria-hidden="true"
+                      />
+                      <span>{group.label}</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={onOpenLetterModal}
+                    className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#BE4B66] px-5 py-2.5 font-sans text-[14px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54]"
+                  >
+                    <span>Đăng ký học thử</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </RevealSection>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,446 @@
+// Prisma Schema for 2T Chem Class (Cô Huỳnh Thị Thu Thảo)
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  ADMIN
+  STUDENT
+}
+
+enum GradeLevel {
+  KHTN      // KHTN Lớp 9 (phân môn Hóa)
+  GRADE_10  // Hóa học 10
+  GRADE_11  // Hóa học 11
+  GRADE_12  // Hóa học 12 / Luyện thi THPT
+}
+
+enum CourseType {
+  ONLINE
+  OFFLINE
+  HYBRID
+}
+
+enum ExamCategory {
+  MIDTERM    // Giữa kì (GKI, GKII)
+  FINAL      // Cuối kì (CKI, CKII)
+  CHAPTER    // Chuyên đề
+  MOCK_TEST  // Thi thử THPT
+  DOCUMENT   // Tài liệu tổng hợp
+}
+
+enum PosterLayout {
+  WIDE       // Banner ngang toàn khổ
+  LANDSCAPE  // Poster ngang (vd: Lịch học 3:2)
+  PORTRAIT   // Poster đứng (vd: Tuyển sinh 4:5)
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TRIAL_ATTENDED
+  ENROLLED
+  ARCHIVED
+}
+
+enum QuizPart {
+  PART_1_MCQ          // Phần I: Trắc nghiệm nhiều phương án lựa chọn (A/B/C/D)
+  PART_2_TRUE_FALSE   // Phần II: Trắc nghiệm Đúng/Sai gồm 4 ý a, b, c, d (0.1 / 0.25 / 0.5 / 1.0)
+  PART_3_SHORT_ANSWER // Phần III: Câu hỏi trả lời ngắn (điền số)
+}
+
+// ==========================================
+// 1. DYNAMIC SITE CONFIG & YEARLY POSTERS
+//    (Thay ảnh đại diện, banner, poster & năm học mới ngay trong /admin!)
+// ==========================================
+
+model SiteConfig {
+  id               String   @id @default("default")
+  academicYear     String   @default("2026 – 2027")
+  teacherName      String   @default("Cô Huỳnh Thị Thu Thảo")
+  teacherAvatarUrl String   @default("/images/co-thao-avatar.jpg")
+  mainBannerUrl    String   @default("/images/banner-2t-chem.png")
+  heroTagline      String   @default("~ Học Hóa nhẹ nhàng, hiểu bản chất – hết sợ mất gốc ~")
+  heroTitleLine1   String   @default("2T Chem Class – Cô Thu Thảo")
+  heroTitleLine2   String   @default("Chuyên trị mất gốc & Luyện thi 9+ Hóa")
+  hotlineDisplay   String   @default("0778 666 762")
+  zaloUrl          String   @default("https://zalo.me/0778666762")
+  messengerUrl     String   @default("https://m.me/2tchemclass")
+  address          String   @default("391/40 Trần Cao Vân, Thanh Khê, Đà Nẵng")
+
+  // Cấu hình VietQR nhắc gia hạn học phí
+  bankBin          String   @default("970422")
+  bankName         String   @default("MB Bank")
+  bankAccountNo    String   @default("")
+  bankAccountName  String   @default("HUYNH THI THU THAO")
+  tuitionNote      String   @default("HP 2TChem")
+
+  updatedAt        DateTime @updatedAt
+}
+
+model MediaPoster {
+  id           String       @id @default(cuid())
+  title        String
+  subtitle     String?
+  badge        String?
+  academicYear String       @default("2026 – 2027")
+  imageUrl     String
+  layoutType   PosterLayout @default(LANDSCAPE)
+  isPublished  Boolean      @default(true)
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([isPublished, sortOrder])
+  @@index([academicYear])
+}
+
+// ==========================================
+// 2. AUTHENTICATION & ANTI-SHARING MODELS
+// ==========================================
+
+model User {
+  id               String      @id @default(cuid())
+  username         String      @unique
+  passwordHash     String      // Hashed with bcryptjs
+  fullName         String      // Hiển thị giao diện & Watermark Video
+  phone            String?     // SĐT hiển thị kèm tên trên Watermark Video
+  grade            GradeLevel?
+  gradeLabel       String?     // Vd: "Lớp 12 · 2K9" (dễ cập nhật khi lên lớp!)
+  role             UserRole    @default(STUDENT)
+  isActive         Boolean     @default(true)
+
+  // Chống share tài khoản:
+  // 1) Device Binding: tối đa 2 thiết bị trong bảng UserDevice
+  maxDevices       Int         @default(2)
+  // 2) Single Session: mỗi lần login sinh sessionId mới -> thiết bị cũ tự bị đăng xuất
+  currentSessionId String?
+
+  lastLoginAt      DateTime?
+  note             String?     @db.Text
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  devices          UserDevice[]
+  enrollments      Enrollment[]
+  lessonProgress   LessonProgress[]
+  lessonQuestions  LessonQuestion[]
+  quizAttempts     QuizAttempt[]
+  parentReports    ParentReport[]
+
+  @@index([role, isActive])
+  @@index([grade])
+}
+
+model UserDevice {
+  id           String   @id @default(cuid())
+  userId       String
+  deviceId     String   // Device ID sinh ổn định ở FE (localStorage)
+  userAgent    String   @db.Text
+  deviceName   String?  // Vd: "Chrome · Windows 11" hoặc "Safari · iPhone"
+  ipAddress    String?
+  lastActiveAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+}
+
+// ==========================================
+// 3. COURSES, CHAPTERS, LESSONS & ENROLLMENT
+//    (Hỗ trợ đổi khóa K11 -> K12 & thay ảnh poster từng năm học)
+// ==========================================
+
+model Course {
+  id             String     @id @default(cuid())
+  slug           String     @unique
+  title          String     // Vd: "Khóa 2K9 XPS – Luyện thi Hóa THPT"
+  shortTabLabel  String?    // Vd: "Lớp 12 · 2K9 XPS"
+  subtitle       String?    // Tagline ngắn
+  shortSummary   String?    @db.Text
+  description    String     @db.Text
+  cardHighlights String[]   // 3 gạch đầu dòng ngắn gọn trên trang chủ
+  highlights     String[]   // Đầy đủ quyền lợi trong Modal giáo án
+  syllabusPreview String[]  // Danh sách chương tóm tắt
+  grade          GradeLevel
+  academicYear   String     @default("2026 – 2027")
+  cohortTag      String?    // Vd: "2K9 XPS", "2K10", "2K11" (dễ đổi mỗi năm!)
+  schedule       String?    // Vd: "12A: 17h30 T2,4,6 · 12B: 19h30 T3,7,CN"
+  giftTagLabel   String?    // Vd: "Ưu đãi 2K9"
+  giftTagSub     String?    // Vd: "Tặng sổ tay 9+"
+  courseType     CourseType @default(ONLINE)
+  thumbnailUrl   String?    // Ảnh đại diện khóa học (upload thay mới mỗi năm)
+  posterUrl      String?    // Ảnh poster lịch học đi kèm khóa học
+  price          Int?
+  isFeatured     Boolean    @default(true)
+  isPublished    Boolean    @default(true)
+  sortOrder      Int        @default(0)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  chapters       Chapter[]
+  enrollments    Enrollment[]
+
+  @@index([grade, isPublished])
+  @@index([academicYear, sortOrder])
+}
+
+model Chapter {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId, sortOrder])
+}
+
+model Lesson {
+  id             String   @id @default(cuid())
+  chapterId      String
+  title          String
+  description    String?  @db.Text
+  keyFormulas    String[] // Công thức & phương trình trọng tâm của bài giảng
+
+  // Bunny Stream Video
+  bunnyLibraryId String?
+  bunnyVideoId   String?
+  videoEmbedUrl  String?
+  durationSec    Int?
+  durationLabel  String?  // Vd: "42:15"
+
+  // PDF tài liệu đính kèm bài học
+  attachmentUrl  String?
+  attachmentName String?
+
+  isFreePreview  Boolean  @default(false)
+  isPublished    Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  chapter   Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  progress  LessonProgress[]
+  questions LessonQuestion[]
+
+  @@index([chapterId, sortOrder])
+}
+
+model Enrollment {
+  id         String    @id @default(cuid())
+  userId     String
+  courseId   String
+  grantedBy  String?
+  enrolledAt DateTime  @default(now())
+  expiresAt  DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+}
+
+model LessonProgress {
+  id            String   @id @default(cuid())
+  userId        String
+  lessonId      String
+  isCompleted   Boolean  @default(false)
+  watchedSec    Int      @default(0)
+  personalNote  String?  @db.Text // Ghi chú cá nhân của học sinh theo từng bài
+  lastWatchedAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+// ==========================================
+// 4. FREE EXAM BANK (KHO ĐỀ ÔN TẬP PDF)
+// ==========================================
+
+model ExamDocument {
+  id            String       @id @default(cuid())
+  code          String       @unique
+  slug          String       @unique
+  title         String
+  description   String?
+  grade         GradeLevel
+  category      ExamCategory @default(MIDTERM)
+  categoryLabel String       @default("Giữa kì I")
+  sealSymbol    String       @default("H₂O")
+  pdfUrl        String
+  answerUrl     String?
+  questionCount Int          @default(28)
+  durationMin   Int          @default(50)
+  downloadCount Int          @default(0)
+  isFeatured    Boolean      @default(false)
+  isPublished   Boolean      @default(true)
+  sortOrder     Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([grade, isPublished, sortOrder])
+  @@index([isFeatured, sortOrder])
+}
+
+// ==========================================
+// 5. TRIAL LEADS & REAL TESTIMONIALS
+// ==========================================
+
+model TrialRegistration {
+  id             String      @id @default(cuid())
+  studentName    String
+  phoneOrZalo    String
+  grade          GradeLevel?
+  courseInterest String?
+  note           String?     @db.Text
+  adminNote      String?     @db.Text
+  status         LeadStatus  @default(NEW)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model Testimonial {
+  id          String   @id @default(cuid())
+  studentName String
+  cohortLabel String
+  scoreBadge  String?
+  oneWordTag  String?
+  content     String   @db.Text
+  isFeatured  Boolean  @default(false)
+  isPublished Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([isPublished, sortOrder])
+}
+
+// ==========================================
+// 6. LESSON Q&A (GÓC HỎI BÀI KÈM ẢNH CHỤP VỞ)
+// ==========================================
+
+model LessonQuestion {
+  id             String    @id @default(cuid())
+  lessonId       String
+  userId         String
+  videoTimestamp String?   // Vd: "18:30"
+  content        String    @db.Text
+  imageUrl       String?   // Ảnh chụp bài tập / trang vở của học sinh
+  teacherReply   String?   @db.Text
+  replyImageUrl  String?   // Ảnh giải tay của Cô Thảo
+  repliedBy      String?
+  repliedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, createdAt])
+  @@index([repliedAt, createdAt])
+}
+
+// ==========================================
+// 7. PHÒNG LUYỆN ĐỀ 3 PHẦN CHUẨN BỘ GD (TỰ CHẤM ĐIỂM)
+// ==========================================
+
+model PracticeQuiz {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  title       String
+  description String?    @db.Text
+  grade       GradeLevel
+  durationMin Int        @default(25)
+  isPublic    Boolean    @default(true)
+  isPublished Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@index([grade, isPublished, sortOrder])
+}
+
+model QuizQuestion {
+  id                  String   @id @default(cuid())
+  quizId              String
+  part                QuizPart
+  sortOrder           Int      @default(0)
+  prompt              String   @db.Text
+  imageUrl            String?
+  optionsJson         Json?    // PART_1: [{key,text}]; PART_2: [{key,text,isTrue}]
+  correctAnswer       String?  // PART_1: "A".."D"; PART_3: "12.5"
+  explanation         String?  @db.Text
+  explanationImageUrl String?
+  points              Float    @default(0.25)
+
+  quiz PracticeQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, part, sortOrder])
+}
+
+model QuizAttempt {
+  id            String   @id @default(cuid())
+  quizId        String
+  userId        String?
+  guestName     String?
+  score         Float
+  maxScore      Float
+  durationSec   Int      @default(0)
+  answersJson   Json
+  breakdownJson Json
+  submittedAt   DateTime @default(now())
+
+  quiz PracticeQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, submittedAt])
+  @@index([quizId, submittedAt])
+}
+
+// ==========================================
+// 8. PHIẾU BÁO CÁO HỌC TẬP GỬI PHỤ HUYNH
+// ==========================================
+
+model ParentReport {
+  id             String   @id @default(cuid())
+  shareToken     String   @unique
+  userId         String
+  monthLabel     String   // Vd: "Tháng 11/2026"
+  teacherComment String   @db.Text
+  attendanceNote String?
+  targetGoal     String?
+  snapshotJson   Json     // Snapshot tiến độ khóa học + điểm luyện đề thời điểm lập phiếu
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}

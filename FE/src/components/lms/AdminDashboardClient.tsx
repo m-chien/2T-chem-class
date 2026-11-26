@@ -1,0 +1,2917 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  Calendar,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  FileHeart,
+  FileText,
+  ImagePlus,
+  Inbox,
+  MessageSquareMore,
+  MonitorSmartphone,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
+import {
+  DEMO_ACCOUNTS,
+  INITIAL_ADMIN_STUDENTS,
+  LMS_COURSES,
+  type AdminStudentRecord,
+  type LmsCourse,
+} from "@/data/lms-mock-data";
+import {
+  BRAND_IMAGES,
+  ENCHANTED_SCROLLS,
+  POSTER_SHOWCASE,
+  type EnchantedScrollExam,
+  type GradeFilter,
+} from "@/data/storybook-data";
+import { PortalHeader } from "@/components/lms/PortalHeader";
+import { ApiError, apiFetch, uploadAdminMedia } from "@/lib/api";
+import { POPULAR_VN_BANKS } from "@/lib/vietqr";
+import {
+  AdminLeadsTab,
+  AdminParentReportModal,
+  AdminQuestionsTab,
+  AdminQuizzesTab,
+  AdminTuitionModal,
+  type AdminLeadItem,
+  type AdminLessonQuestionItem,
+  type AdminQuizItem,
+  type StudentEnrollmentExpiry,
+  type StudentParentReportSummary,
+} from "@/components/lms/AdminExtraTabs";
+
+type AdminTab =
+  | "students"
+  | "courses"
+  | "leads"
+  | "questions"
+  | "quizzes"
+  | "media"
+  | "exams";
+
+interface EnrichedAdminStudent extends AdminStudentRecord {
+  enrollments?: StudentEnrollmentExpiry[];
+  parentReports?: StudentParentReportSummary[];
+}
+
+interface ApiAdminDevice {
+  id: string;
+  deviceId: string;
+  deviceName?: string | null;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+  lastActiveAt?: string | null;
+}
+
+interface ApiAdminStudent {
+  id: string;
+  username: string;
+  fullName: string;
+  phone?: string;
+  gradeLabel?: string;
+  isActive: boolean;
+  maxDevices: number;
+  note?: string;
+  enrolledCourseSlugs: string[];
+  enrollments?: StudentEnrollmentExpiry[];
+  parentReports?: StudentParentReportSummary[];
+  devices: ApiAdminDevice[];
+}
+
+interface ApiAdminCourse {
+  id: string;
+  slug: string;
+  title: string;
+  grade: Exclude<GradeFilter, "ALL">;
+  cohortTag?: string | null;
+  schedule?: string | null;
+  thumbnailUrl?: string | null;
+  description?: string | null;
+  chapters: Array<{
+    id: string;
+    title: string;
+    lessons: Array<{
+      id: string;
+      title: string;
+      durationLabel?: string | null;
+      durationSec?: number | null;
+      bunnyVideoId?: string | null;
+      description?: string | null;
+      keyFormulas?: string[];
+      attachmentUrl?: string | null;
+      attachmentName?: string | null;
+    }>;
+  }>;
+}
+
+interface ApiAdminExam {
+  id: string;
+  code: string;
+  title: string;
+  grade: Exclude<GradeFilter, "ALL">;
+  categoryLabel?: string | null;
+  questionCount?: number;
+  durationMin?: number;
+  sealSymbol?: string | null;
+  description?: string | null;
+  pdfUrl?: string | null;
+  isFeatured?: boolean;
+}
+
+const GRADE_LABEL_MAP: Record<Exclude<GradeFilter, "ALL">, string> = {
+  GRADE_12: "Hóa 12",
+  GRADE_11: "Hóa 11",
+  GRADE_10: "Hóa 10",
+  KHTN: "KHTN 9",
+};
+
+function formatDeviceTime(iso?: string | null): string {
+  if (!iso) return "Đã đăng nhập";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Đã đăng nhập";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm} · ${hh}:${min}`;
+}
+
+function mapApiStudent(s: ApiAdminStudent): EnrichedAdminStudent {
+  return {
+    id: s.id,
+    username: s.username,
+    fullName: s.fullName,
+    phone: s.phone || "",
+    gradeLabel: s.gradeLabel || "Học viên 2T Chem",
+    isActive: s.isActive,
+    maxDevices: s.maxDevices,
+    enrolledCourseSlugs: s.enrolledCourseSlugs || [],
+    enrollments: s.enrollments || [],
+    parentReports: s.parentReports || [],
+    note: s.note || "",
+    devices: (s.devices || []).map((d) => ({
+      id: d.id,
+      deviceId: d.deviceId,
+      deviceName: d.deviceName || "Trình duyệt học viên",
+      browserInfo: d.userAgent || "",
+      ipAddress: d.ipAddress || "IP ẩn",
+      lastActive: formatDeviceTime(d.lastActiveAt),
+      isCurrentSession: true,
+    })),
+  };
+}
+
+function mapApiCourse(c: ApiAdminCourse): LmsCourse {
+  const fallback = LMS_COURSES.find((m) => m.slug === c.slug);
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    gradeTag: GRADE_LABEL_MAP[c.grade] || "Hóa học",
+    cohortTag: c.cohortTag || fallback?.cohortTag || "2T Chem",
+    teacherName: "Cô Huỳnh Thị Thu Thảo",
+    schedule: c.schedule || fallback?.schedule || "",
+    thumbnailSrc:
+      c.thumbnailUrl || fallback?.thumbnailSrc || BRAND_IMAGES.schedulePoster,
+    description: c.description || fallback?.description || "",
+    chapters: (c.chapters || []).map((ch) => ({
+      id: ch.id,
+      title: ch.title,
+      lessons: (ch.lessons || []).map((ls) => ({
+        id: ls.id,
+        title: ls.title,
+        durationLabel: ls.durationLabel || "40:00",
+        durationSec: ls.durationSec || 2400,
+        bunnyVideoId: ls.bunnyVideoId || "",
+        summary: ls.description || "",
+        keyFormulas: Array.isArray(ls.keyFormulas) ? ls.keyFormulas : [],
+        attachmentUrl: ls.attachmentUrl ?? null,
+        attachmentName: ls.attachmentName || undefined,
+      })),
+    })),
+  };
+}
+
+function mapApiExam(ex: ApiAdminExam, academicYear: string): EnchantedScrollExam {
+  return {
+    id: ex.id,
+    code: ex.code,
+    title: ex.title,
+    shortSpineLabel: ex.code,
+    grade: ex.grade,
+    gradeLabel: GRADE_LABEL_MAP[ex.grade] || "Hóa học",
+    categoryLabel: ex.categoryLabel || "Ôn tập",
+    questionCount: ex.questionCount || 28,
+    durationMin: ex.durationMin || 50,
+    bookmarkTone: "rose",
+    sealSymbol: ex.sealSymbol || "H₂O",
+    updatedLabel: academicYear,
+    description:
+      ex.description || "Đề ôn tập PDF kèm đáp án chi tiết do Cô Thảo biên soạn.",
+    isFeatured: Boolean(ex.isFeatured),
+    pdfUrl: ex.pdfUrl,
+  };
+}
+
+interface SiteMediaConfig {
+  academicYear: string;
+  teacherAvatarUrl: string;
+  mainBannerUrl: string;
+  hotlineDisplay: string;
+  address: string;
+  bankBin?: string;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankAccountName?: string;
+  tuitionNote?: string;
+}
+
+interface AdminPosterItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  academicYear: string;
+  imageUrl: string;
+  layoutType: "LANDSCAPE" | "PORTRAIT" | "WIDE";
+  isPublished: boolean;
+}
+
+export function AdminDashboardClient() {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<AdminTab>("students");
+  const [backendConnected, setBackendConnected] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  const [students, setStudents] = useState<EnrichedAdminStudent[]>(
+    INITIAL_ADMIN_STUDENTS,
+  );
+  const [courses, setCourses] = useState<LmsCourse[]>(LMS_COURSES);
+  const [exams, setExams] = useState<EnchantedScrollExam[]>(ENCHANTED_SCROLLS);
+  const [leads, setLeads] = useState<AdminLeadItem[]>([]);
+  const [questions, setQuestions] = useState<AdminLessonQuestionItem[]>([]);
+  const [quizzes, setQuizzes] = useState<AdminQuizItem[]>([]);
+
+  // Student Modals (Parent Report & Tuition Expiry)
+  const [reportStudentId, setReportStudentId] = useState<string | null>(null);
+  const [tuitionStudentId, setTuitionStudentId] = useState<string | null>(null);
+
+  // Dynamic Yearly Site Config & Posters (Thay ảnh & năm học K11 -> K12 mỗi năm!)
+  const [siteConfig, setSiteConfig] = useState<SiteMediaConfig>({
+    academicYear: "2026 – 2027",
+    teacherAvatarUrl: BRAND_IMAGES.teacherAvatar,
+    mainBannerUrl: BRAND_IMAGES.mainBanner,
+    hotlineDisplay: "0778 666 762",
+    address: "391/40 Trần Cao Vân, Thanh Khê, Đà Nẵng",
+    bankBin: "970422",
+    bankName: "MB Bank",
+    bankAccountNo: "",
+    bankAccountName: "HUYNH THI THU THAO",
+    tuitionNote: "HP 2TChem",
+  });
+  const [posters, setPosters] = useState<AdminPosterItem[]>(() =>
+    POSTER_SHOWCASE.map((p, idx) => ({
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      badge: p.badge,
+      academicYear: "2026 – 2027",
+      imageUrl: p.imageSrc,
+      layoutType: idx === 0 ? "LANDSCAPE" : "PORTRAIT",
+      isPublished: true,
+    })),
+  );
+
+  // New Poster form
+  const [newPosterTitle, setNewPosterTitle] = useState("");
+  const [newPosterSubtitle, setNewPosterSubtitle] = useState("");
+  const [newPosterBadge, setNewPosterBadge] = useState("Lịch học 2027–2028");
+  const [newPosterLayout, setNewPosterLayout] = useState<
+    "LANDSCAPE" | "PORTRAIT"
+  >("LANDSCAPE");
+  const [newPosterImageUrl, setNewPosterImageUrl] = useState("");
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
+
+  const [studentQuery, setStudentQuery] = useState("");
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Create Student Modal State
+  const [createStudentOpen, setCreateStudentOpen] = useState(false);
+  const [newFullName, setNewFullName] = useState("");
+  const [newUsername, setNewUsername] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newGrade, setNewGrade] = useState("Lớp 12 · 2K9");
+  const [newSelectedSlugs, setNewSelectedSlugs] = useState<string[]>([
+    "2k9-xps-hoa-thpt",
+  ]);
+  const [lastCreatedCredentials, setLastCreatedCredentials] = useState<{
+    fullName: string;
+    username: string;
+    password: string;
+  } | null>(null);
+
+  // Course / Lesson Tab State + Yearly Cohort Editor
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(
+    LMS_COURSES[0].id,
+  );
+  const [courseTitleEdit, setCourseTitleEdit] = useState(LMS_COURSES[0].title);
+  const [courseCohortEdit, setCourseCohortEdit] = useState(
+    LMS_COURSES[0].cohortTag,
+  );
+  const [courseScheduleEdit, setCourseScheduleEdit] = useState(
+    LMS_COURSES[0].schedule,
+  );
+
+  const [lessonTitle, setLessonTitle] = useState("");
+  const [lessonChapterId, setLessonChapterId] = useState(
+    LMS_COURSES[0].chapters[0].id,
+  );
+  const [lessonBunnyId, setLessonBunnyId] = useState("");
+  const [lessonDuration, setLessonDuration] = useState("40:00");
+  const [lessonPdfName, setLessonPdfName] = useState("");
+  const [lessonPdfUrl, setLessonPdfUrl] = useState("");
+
+  // New Course & New Chapter state (Full CRUD in Tab 2)
+  const [showNewCourseForm, setShowNewCourseForm] = useState(false);
+  const [newCourseTitle, setNewCourseTitle] = useState("");
+  const [newCourseGrade, setNewCourseGrade] =
+    useState<Exclude<GradeFilter, "ALL">>("GRADE_12");
+  const [newCourseCohort, setNewCourseCohort] = useState("2K10 XPS");
+  const [newCourseSchedule, setNewCourseSchedule] = useState("");
+  const [newChapterTitle, setNewChapterTitle] = useState("");
+
+  // Exam Tab State
+  const [examTitle, setExamTitle] = useState("");
+  const [examGrade, setExamGrade] =
+    useState<Exclude<GradeFilter, "ALL">>("GRADE_11");
+  const [examCategory, setExamCategory] = useState("Giữa kì I");
+  const [examPdfUrl, setExamPdfUrl] = useState("");
+  const [examPdfName, setExamPdfName] = useState("");
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(null), 3500);
+  }
+
+  // Hydrate from real BE if connected & authenticated as ADMIN
+  useEffect(() => {
+    let active = true;
+    async function hydrateFromBackend() {
+      try {
+        const [
+          studentsRes,
+          mediaRes,
+          coursesRes,
+          examsRes,
+          leadsRes,
+          questionsRes,
+          quizzesRes,
+        ] = await Promise.all([
+          apiFetch<{ students: ApiAdminStudent[] }>("/api/admin/students"),
+          apiFetch<{
+            siteConfig: SiteMediaConfig;
+            posters: AdminPosterItem[];
+          }>("/api/admin/site-media"),
+          apiFetch<{ courses: ApiAdminCourse[] }>("/api/admin/courses"),
+          apiFetch<{ exams: ApiAdminExam[] }>("/api/admin/exams"),
+          apiFetch<{ leads: AdminLeadItem[] }>("/api/admin/leads"),
+          apiFetch<{ questions: AdminLessonQuestionItem[] }>(
+            "/api/admin/questions",
+          ),
+          apiFetch<{ quizzes: AdminQuizItem[] }>("/api/admin/quizzes"),
+        ]);
+        if (!active) return;
+
+        setBackendConnected(true);
+
+        if (Array.isArray(studentsRes.students)) {
+          setStudents(studentsRes.students.map(mapApiStudent));
+        }
+
+        const liveYear = mediaRes.siteConfig?.academicYear || "2026 – 2027";
+        if (mediaRes.siteConfig) {
+          setSiteConfig((prev) => ({ ...prev, ...mediaRes.siteConfig }));
+        }
+        if (Array.isArray(mediaRes.posters)) {
+          setPosters(mediaRes.posters);
+        }
+
+        if (Array.isArray(coursesRes.courses) && coursesRes.courses.length > 0) {
+          const mappedCourses = coursesRes.courses.map(mapApiCourse);
+          setCourses(mappedCourses);
+          const first = mappedCourses[0];
+          setSelectedCourseId(first.id);
+          setCourseTitleEdit(first.title);
+          setCourseCohortEdit(first.cohortTag);
+          setCourseScheduleEdit(first.schedule);
+          if (first.chapters[0]) {
+            setLessonChapterId(first.chapters[0].id);
+          }
+        }
+
+        if (Array.isArray(examsRes.exams)) {
+          setExams(examsRes.exams.map((ex) => mapApiExam(ex, liveYear)));
+        }
+        if (Array.isArray(leadsRes.leads)) {
+          setLeads(leadsRes.leads);
+        }
+        if (Array.isArray(questionsRes.questions)) {
+          setQuestions(questionsRes.questions);
+        }
+        if (Array.isArray(quizzesRes.quizzes)) {
+          setQuizzes(quizzesRes.quizzes);
+        }
+
+        setCheckingAuth(false);
+      } catch (err) {
+        if (!active) return;
+        // Nếu BE đang chạy và trả 401/403 -> BẮT BUỘC đăng nhập tài khoản Admin, KHÔNG hiển thị mock data gây nhầm!
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        // Chỉ fallback sang chế độ UI Demo khi BE thực sự đang tắt (network / 502 / 503)
+        setCheckingAuth(false);
+      }
+    }
+    void hydrateFromBackend();
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  // Reusable File Uploader (Uploads to BE /api/admin/upload, falls back to local object URL in UI Preview)
+  async function handleFileUpload(
+    file: File | undefined,
+    fieldKey: string,
+    onSuccess: (url: string, originalName: string) => void,
+  ) {
+    if (!file) return;
+    setUploadingField(fieldKey);
+    try {
+      const uploaded = await uploadAdminMedia(file);
+      onSuccess(uploaded.url, uploaded.originalName);
+      showToast(`Đã tải lên máy chủ: ${uploaded.originalName}`);
+    } catch {
+      const previewUrl = URL.createObjectURL(file);
+      onSuccess(previewUrl, file.name);
+      showToast(
+        `Đã chọn ảnh xem trước "${file.name}" (chạy BE để lưu vĩnh viễn vào /uploads).`,
+      );
+    } finally {
+      setUploadingField(null);
+    }
+  }
+
+  // --- Site Config & Yearly Posters Actions ---
+  async function handleSaveSiteConfig(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      if (backendConnected) {
+        await apiFetch("/api/admin/site-config", {
+          method: "PATCH",
+          body: JSON.stringify(siteConfig),
+        });
+      }
+      showToast(
+        `Đã lưu cấu hình năm học ${siteConfig.academicYear}, ảnh đại diện & banner chính!`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Lỗi lưu cấu hình.");
+    }
+  }
+
+  async function handleAddPoster(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPosterTitle.trim() || !newPosterImageUrl.trim()) {
+      showToast("Vui lòng chọn ảnh poster và nhập tiêu đề.");
+      return;
+    }
+
+    const draft: AdminPosterItem = {
+      id: `poster-${Date.now()}`,
+      title: newPosterTitle.trim(),
+      subtitle:
+        newPosterSubtitle.trim() ||
+        `Thông tin tuyển sinh & lịch học năm ${siteConfig.academicYear}`,
+      badge: newPosterBadge.trim() || siteConfig.academicYear,
+      academicYear: siteConfig.academicYear,
+      imageUrl: newPosterImageUrl.trim(),
+      layoutType: newPosterLayout,
+      isPublished: true,
+    };
+
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{ poster: AdminPosterItem }>(
+          "/api/admin/posters",
+          { method: "POST", body: JSON.stringify(draft) },
+        );
+        setPosters((prev) => [res.poster, ...prev]);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi tạo poster.");
+        return;
+      }
+    } else {
+      setPosters((prev) => [draft, ...prev]);
+    }
+
+    setNewPosterTitle("");
+    setNewPosterSubtitle("");
+    setNewPosterImageUrl("");
+    showToast("Đã đăng poster mới cho năm học hiện tại!");
+  }
+
+  async function handleTogglePosterPublish(poster: AdminPosterItem) {
+    const nextVal = !poster.isPublished;
+    setPosters((prev) =>
+      prev.map((p) => (p.id === poster.id ? { ...p, isPublished: nextVal } : p)),
+    );
+    if (backendConnected) {
+      await apiFetch(`/api/admin/posters/${poster.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isPublished: nextVal }),
+      }).catch(() => null);
+    }
+    showToast(
+      nextVal
+        ? `Đã hiển thị lại poster "${poster.title}" trên Trang chủ.`
+        : `Đã lưu trữ (ẩn) poster cũ "${poster.title}".`,
+    );
+  }
+
+  async function handleDeletePoster(id: string) {
+    setPosters((prev) => prev.filter((p) => p.id !== id));
+    if (backendConnected) {
+      await apiFetch(`/api/admin/posters/${id}`, { method: "DELETE" }).catch(
+        () => null,
+      );
+    }
+    showToast("Đã xóa poster khỏi bảng tin.");
+  }
+
+  // --- Student Actions ---
+  async function handleResetDevices(studentId: string, fullName: string) {
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/students/${studentId}/reset-devices`, {
+          method: "POST",
+        });
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        showToast(
+          err instanceof Error
+            ? `Lỗi reset thiết bị: ${err.message}`
+            : "Không thể reset thiết bị lúc này.",
+        );
+        return;
+      }
+    }
+    setStudents((prev) =>
+      prev.map((s) => (s.id === studentId ? { ...s, devices: [] } : s)),
+    );
+    showToast(
+      `Đã reset toàn bộ thiết bị cho ${fullName} (0/2). Học sinh có thể đăng nhập máy mới!`,
+    );
+  }
+
+  async function handleToggleCourseAccess(studentId: string, slug: string) {
+    const target = students.find((s) => s.id === studentId);
+    if (!target) return;
+    const has = target.enrolledCourseSlugs.includes(slug);
+    const nextSlugs = has
+      ? target.enrolledCourseSlugs.filter((x) => x !== slug)
+      : [...target.enrolledCourseSlugs, slug];
+
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/students/${studentId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ enrolledCourseSlugs: nextSlugs }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        showToast(
+          err instanceof Error ? err.message : "Lỗi cập nhật quyền khóa học.",
+        );
+        return;
+      }
+    }
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId ? { ...s, enrolledCourseSlugs: nextSlugs } : s,
+      ),
+    );
+    showToast("Đã cập nhật quyền khóa học cho học sinh.");
+  }
+
+  async function handleToggleActive(studentId: string) {
+    const target = students.find((s) => s.id === studentId);
+    if (!target) return;
+    const nextActive = !target.isActive;
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/students/${studentId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: nextActive }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        showToast(
+          err instanceof Error ? err.message : "Lỗi cập nhật trạng thái tài khoản.",
+        );
+        return;
+      }
+    }
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId ? { ...s, isActive: nextActive } : s,
+      ),
+    );
+    showToast(
+      nextActive
+        ? `Đã mở khóa tài khoản ${target.fullName}.`
+        : `Đã tạm khóa tài khoản ${target.fullName}.`,
+    );
+  }
+
+  async function handleDeleteStudent(studentId: string, fullName: string) {
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/students/${studentId}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        showToast(err instanceof Error ? err.message : "Lỗi xóa học sinh.");
+        return;
+      }
+    }
+    setStudents((prev) => prev.filter((s) => s.id !== studentId));
+    showToast(`Đã xóa tài khoản học sinh ${fullName}.`);
+  }
+
+  async function handleCreateStudent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newFullName.trim() || !newUsername.trim()) return;
+    const cleanUsername = newUsername.trim().toLowerCase().replace(/\s+/g, "");
+
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{
+          student: ApiAdminStudent;
+          generatedPassword: string;
+        }>("/api/admin/students", {
+          method: "POST",
+          body: JSON.stringify({
+            fullName: newFullName.trim(),
+            username: cleanUsername,
+            phone: newPhone.trim(),
+            gradeLabel: newGrade,
+            enrolledCourseSlugs: newSelectedSlugs,
+          }),
+        });
+        const mapped = mapApiStudent(res.student);
+        setStudents((prev) => [mapped, ...prev]);
+        setLastCreatedCredentials({
+          fullName: mapped.fullName,
+          username: mapped.username,
+          password: res.generatedPassword,
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi tạo học sinh.");
+        return;
+      }
+    } else {
+      const generatedPassword = `2t${Math.floor(100000 + Math.random() * 900000)}`;
+      const record: AdminStudentRecord = {
+        id: `stu-${Date.now()}`,
+        username: cleanUsername,
+        fullName: newFullName.trim(),
+        phone: newPhone.trim() || "Chưa cập nhật",
+        gradeLabel: newGrade,
+        isActive: true,
+        maxDevices: 2,
+        enrolledCourseSlugs: newSelectedSlugs,
+        devices: [],
+        note: "Tạo mới từ trang Quản trị",
+      };
+      setStudents((prev) => [record, ...prev]);
+      setLastCreatedCredentials({
+        fullName: record.fullName,
+        username: record.username,
+        password: generatedPassword,
+      });
+    }
+
+    setNewFullName("");
+    setNewUsername("");
+    setNewPhone("");
+    setCreateStudentOpen(false);
+    showToast(`Đã tạo tài khoản ${cleanUsername}!`);
+  }
+
+  // --- Course & Lesson Actions ---
+  const activeCourse =
+    courses.find((c) => c.id === selectedCourseId) ?? courses[0];
+
+  function handleSelectCourse(courseId: string) {
+    setSelectedCourseId(courseId);
+    const found = courses.find((c) => c.id === courseId);
+    if (found) {
+      setCourseTitleEdit(found.title);
+      setCourseCohortEdit(found.cohortTag);
+      setCourseScheduleEdit(found.schedule);
+      if (found.chapters[0]) setLessonChapterId(found.chapters[0].id);
+    }
+  }
+
+  async function handleSaveCourseYearMeta(e: React.FormEvent) {
+    e.preventDefault();
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/courses/${activeCourse.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            title: courseTitleEdit.trim(),
+            cohortTag: courseCohortEdit.trim(),
+            schedule: courseScheduleEdit.trim(),
+            academicYear: siteConfig.academicYear,
+          }),
+        });
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "Lỗi cập nhật thông tin khóa học.",
+        );
+        return;
+      }
+    }
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === activeCourse.id
+          ? {
+              ...c,
+              title: courseTitleEdit.trim() || c.title,
+              cohortTag: courseCohortEdit.trim() || c.cohortTag,
+              schedule: courseScheduleEdit.trim() || c.schedule,
+            }
+          : c,
+      ),
+    );
+    showToast("Đã cập nhật tên khóa, niên khóa & lịch học mới!");
+  }
+
+  async function handleCreateCourse(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCourseTitle.trim()) return;
+
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{ course: ApiAdminCourse }>(
+          "/api/admin/courses",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: newCourseTitle.trim(),
+              grade: newCourseGrade,
+              cohortTag: newCourseCohort.trim() || "Khóa mới",
+              academicYear: siteConfig.academicYear,
+              schedule: newCourseSchedule.trim() || undefined,
+            }),
+          },
+        );
+        const mapped = mapApiCourse(res.course);
+        setCourses((prev) => [...prev, mapped]);
+        handleSelectCourse(mapped.id);
+        setNewCourseTitle("");
+        setNewCourseSchedule("");
+        setShowNewCourseForm(false);
+        showToast(`Đã tạo khóa học mới "${mapped.title}"!`);
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi tạo khóa học.");
+        return;
+      }
+    }
+  }
+
+  async function handleAddChapter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newChapterTitle.trim() || !activeCourse) return;
+
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{
+          chapter: { id: string; title: string };
+        }>(`/api/admin/courses/${activeCourse.id}/chapters`, {
+          method: "POST",
+          body: JSON.stringify({ title: newChapterTitle.trim() }),
+        });
+        setCourses((prev) =>
+          prev.map((c) =>
+            c.id === activeCourse.id
+              ? {
+                  ...c,
+                  chapters: [
+                    ...c.chapters,
+                    { id: res.chapter.id, title: res.chapter.title, lessons: [] },
+                  ],
+                }
+              : c,
+          ),
+        );
+        setLessonChapterId(res.chapter.id);
+        setNewChapterTitle("");
+        showToast(`Đã thêm chương "${res.chapter.title}"!`);
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi thêm chương.");
+        return;
+      }
+    }
+  }
+
+  async function handleDeleteChapter(chapterId: string, title: string) {
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/chapters/${chapterId}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi xóa chương.");
+        return;
+      }
+    }
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === activeCourse.id
+          ? { ...c, chapters: c.chapters.filter((ch) => ch.id !== chapterId) }
+          : c,
+      ),
+    );
+    showToast(`Đã xóa chương "${title}".`);
+  }
+
+  async function handleDeleteLesson(chapterId: string, lessonId: string) {
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/lessons/${lessonId}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi xóa bài giảng.");
+        return;
+      }
+    }
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === activeCourse.id
+          ? {
+              ...c,
+              chapters: c.chapters.map((ch) =>
+                ch.id === chapterId
+                  ? {
+                      ...ch,
+                      lessons: ch.lessons.filter((l) => l.id !== lessonId),
+                    }
+                  : ch,
+              ),
+            }
+          : c,
+      ),
+    );
+    showToast("Đã xóa bài giảng khỏi chương.");
+  }
+
+  async function handleAddLesson(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lessonTitle.trim()) return;
+    if (!lessonChapterId) {
+      showToast("Khóa học này chưa có chương nào để thêm bài giảng.");
+      return;
+    }
+
+    let createdLessonId = `ls-${Date.now()}`;
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{ lesson: { id: string } }>(
+          `/api/admin/chapters/${lessonChapterId}/lessons`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: lessonTitle.trim(),
+              bunnyVideoId: lessonBunnyId.trim(),
+              durationLabel: lessonDuration.trim() || "40:00",
+              attachmentUrl: lessonPdfUrl.trim() || undefined,
+              attachmentName: lessonPdfName.trim() || undefined,
+            }),
+          },
+        );
+        if (res.lesson?.id) createdLessonId = res.lesson.id;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "Lỗi thêm bài giảng mới.",
+        );
+        return;
+      }
+    }
+
+    setCourses((prev) =>
+      prev.map((c) => {
+        if (c.id !== activeCourse.id) return c;
+        return {
+          ...c,
+          chapters: c.chapters.map((ch) => {
+            if (ch.id !== lessonChapterId) return ch;
+            return {
+              ...ch,
+              lessons: [
+                ...ch.lessons,
+                {
+                  id: createdLessonId,
+                  title: lessonTitle.trim(),
+                  durationLabel: lessonDuration.trim() || "40:00",
+                  durationSec: 2400,
+                  bunnyVideoId:
+                    lessonBunnyId.trim() || "bunny-stream-new-video",
+                  summary:
+                    "Bài giảng mới vừa được Cô Thảo cập nhật từ trang Quản trị.",
+                  keyFormulas: [],
+                  attachmentUrl: lessonPdfUrl.trim() || null,
+                  attachmentName: lessonPdfName.trim() || undefined,
+                  attachmentSize: lessonPdfName.trim() ? "PDF" : undefined,
+                },
+              ],
+            };
+          }),
+        };
+      }),
+    );
+
+    setLessonTitle("");
+    setLessonBunnyId("");
+    setLessonPdfName("");
+    setLessonPdfUrl("");
+    showToast("Đã thêm bài giảng Bunny Stream mới vào khóa học!");
+  }
+
+  // --- Exam Actions ---
+  async function handleAddExam(e: React.FormEvent) {
+    e.preventDefault();
+    if (!examTitle.trim()) return;
+    const gradeMeta: Record<
+      Exclude<GradeFilter, "ALL">,
+      { label: string; symbol: string; codePrefix: string }
+    > = {
+      GRADE_12: { label: "Hóa 12", symbol: "RCOOR'", codePrefix: "H12" },
+      GRADE_11: { label: "Hóa 11", symbol: "NH₃", codePrefix: "H11" },
+      GRADE_10: { label: "Hóa 10", symbol: "Na", codePrefix: "H10" },
+      KHTN: { label: "KHTN 9", symbol: "Cu", codePrefix: "KHTN" },
+    };
+    const meta = gradeMeta[examGrade];
+    let newExam: EnchantedScrollExam = {
+      id: `exam-${Date.now()}`,
+      code: `${meta.codePrefix}-${String(exams.length + 1).padStart(2, "0")}`,
+      title: examTitle.trim(),
+      shortSpineLabel: `${meta.label} · Mới`,
+      grade: examGrade,
+      gradeLabel: meta.label,
+      categoryLabel: examCategory,
+      questionCount: 28,
+      durationMin: 50,
+      bookmarkTone: "rose",
+      sealSymbol: meta.symbol,
+      updatedLabel: siteConfig.academicYear,
+      description: "Đề ôn tập PDF kèm đáp án chi tiết do Cô Thảo biên soạn.",
+      isFeatured: false,
+      pdfUrl: examPdfUrl.trim() || null,
+    };
+
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{ exam: ApiAdminExam }>("/api/admin/exams", {
+          method: "POST",
+          body: JSON.stringify({
+            title: newExam.title,
+            grade: examGrade,
+            categoryLabel: examCategory,
+            sealSymbol: meta.symbol,
+            pdfUrl: examPdfUrl.trim() || "/tai-lieu",
+          }),
+        });
+        if (res.exam) {
+          newExam = mapApiExam(res.exam, siteConfig.academicYear);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi thêm đề thi PDF.");
+        return;
+      }
+    }
+
+    setExams((prev) => [newExam, ...prev]);
+    setExamTitle("");
+    setExamPdfUrl("");
+    setExamPdfName("");
+    showToast("Đã thêm đề thi PDF mới vào kho tài liệu!");
+  }
+
+  async function handleDeleteExam(exam: EnchantedScrollExam) {
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/exams/${exam.id}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        showToast(err instanceof Error ? err.message : "Lỗi xóa đề thi.");
+        return;
+      }
+    }
+    setExams((prev) => prev.filter((item) => item.id !== exam.id));
+    showToast(`Đã xóa đề "${exam.title}" khỏi kho tài liệu.`);
+  }
+
+  const filteredStudents = students.filter((s) => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.fullName.toLowerCase().includes(q) ||
+      s.username.toLowerCase().includes(q) ||
+      s.phone.toLowerCase().includes(q)
+    );
+  });
+
+  const totalDevices = students.reduce((acc, s) => acc + s.devices.length, 0);
+  const totalLessons = courses.reduce(
+    (acc, c) =>
+      acc + c.chapters.reduce((sum, ch) => sum + ch.lessons.length, 0),
+    0,
+  );
+
+  const newLeadsCount = leads.filter((l) => l.status === "NEW").length;
+  const unansweredQaCount = questions.filter((q) => !q.teacherReply).length;
+
+  const sidebarGroups: Array<{
+    groupTitle: string;
+    items: Array<{
+      id: AdminTab;
+      label: string;
+      subtitle: string;
+      icon: typeof Users;
+      badge?: number;
+      alert?: boolean;
+    }>;
+  }> = [
+    {
+      groupTitle: "Học viên & Tương tác",
+      items: [
+        {
+          id: "students",
+          label: "Học sinh & Học phí",
+          subtitle: "Tài khoản, quyền khóa học, hạn học phí, Reset thiết bị & Phiếu PH",
+          icon: Users,
+          badge: students.length,
+        },
+        {
+          id: "leads",
+          label: "Tư vấn & Leads",
+          subtitle: "Danh sách phụ huynh / học sinh gửi lời nhắn đăng ký học thử",
+          icon: Inbox,
+          badge: newLeadsCount > 0 ? newLeadsCount : leads.length,
+          alert: newLeadsCount > 0,
+        },
+        {
+          id: "questions",
+          label: "Hỏi đáp bài tập",
+          subtitle: "Giải đáp câu hỏi & ảnh chụp vở học sinh gửi dưới mỗi bài giảng",
+          icon: MessageSquareMore,
+          badge: unansweredQaCount > 0 ? unansweredQaCount : questions.length,
+          alert: unansweredQaCount > 0,
+        },
+      ],
+    },
+    {
+      groupTitle: "Nội dung & Đề thi",
+      items: [
+        {
+          id: "courses",
+          label: "Khóa học & Bài giảng",
+          subtitle: "Tạo khóa mới, sửa niên khóa K11 → K12, thêm chương & video Bunny",
+          icon: Video,
+          badge: courses.length,
+        },
+        {
+          id: "quizzes",
+          label: "Luyện đề 3 phần",
+          subtitle: "Tạo đề thi online chuẩn Bộ GD (Trắc nghiệm, Đúng/Sai, Trả lời ngắn)",
+          icon: ClipboardCheck,
+          badge: quizzes.length,
+        },
+        {
+          id: "exams",
+          label: "Kho đề PDF",
+          subtitle: "Tải lên & quản lý tài liệu đề ôn tập PDF miễn phí",
+          icon: FileText,
+          badge: exams.length,
+        },
+      ],
+    },
+    {
+      groupTitle: "Cấu hình Website",
+      items: [
+        {
+          id: "media",
+          label: "Năm học, Ảnh & VietQR",
+          subtitle: "Đổi năm học, thay ảnh Cô Thảo, Banner, Poster & STK VietQR",
+          icon: ImagePlus,
+        },
+      ],
+    },
+  ];
+
+  const allNavItems = sidebarGroups.flatMap((g) => g.items);
+  const currentNavMeta =
+    allNavItems.find((item) => item.id === activeTab) ?? allNavItems[0];
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-[#FCF9F7] font-sans">
+        <PortalHeader session={DEMO_ACCOUNTS.cothao_admin.session} />
+        <div className="flex min-h-[60vh] items-center justify-center text-[15px] font-semibold text-[#593D46]">
+          Đang xác thực quyền Quản trị Cô Thảo...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FCF9F7] font-sans">
+      <PortalHeader session={DEMO_ACCOUNTS.cothao_admin.session} />
+
+      {/* Mobile / Tablet Compact Horizontal Taskbar (< lg) */}
+      <div className="sticky top-[64px] z-30 border-b border-[rgba(190,75,102,0.14)] bg-[#FFFDFB]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {allNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-bold transition-colors ${
+                  active
+                    ? "bg-[#BE4B66] text-[#FFFDFB]"
+                    : "border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7] text-[#593D46]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : item.alert
+                          ? "bg-rose-100 text-[#A63A54]"
+                          : "bg-[#FAF3E3] text-[#7C5725]"
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* STUDIO WORKSPACE: FIXED LEFT TASKBAR + SPACIOUS RIGHT CONTENT */}
+      <div className="mx-auto flex max-w-[1440px] items-start">
+        {/* LEFT SIDEBAR TASKBAR (Desktop lg+) */}
+        <aside
+          aria-label="Thanh điều hướng Quản trị"
+          className="sticky top-[64px] hidden h-[calc(100vh-64px)] w-[272px] shrink-0 flex-col justify-between overflow-y-auto border-r border-[rgba(190,75,102,0.14)] bg-[#FFFDFB] px-4 py-5 lg:flex"
+        >
+          <div className="space-y-5">
+            {/* Compact Status + Primary Action */}
+            <div className="rounded-2xl border border-[rgba(200,159,101,0.4)] bg-gradient-to-br from-[#FDF2F5]/80 to-[#FAF3E3]/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-bold text-[#7C5725]">
+                  Năm học {siteConfig.academicYear}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                    backendConnected
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-[#FCEEF2] text-[#A63A54]"
+                  }`}
+                >
+                  {backendConnected ? "● Live DB" : "● Demo"}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCreateStudentOpen(true)}
+                className="btn-shimmer mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-4 py-2.5 text-[13.5px] font-bold text-[#FFFDFB] shadow-[0_8px_20px_-8px_rgba(190,75,102,0.5)] hover:bg-[#A63A54]"
+              >
+                <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Tạo tài khoản học sinh</span>
+              </button>
+            </div>
+
+            {/* Grouped Vertical Navigation */}
+            <nav role="tablist" aria-label="Mục quản trị" className="space-y-5">
+              {sidebarGroups.map((group) => (
+                <div key={group.groupTitle}>
+                  <p className="mb-1.5 px-3 text-[11px] font-bold tracking-wider text-[#8C5A68] uppercase">
+                    {group.groupTitle}
+                  </p>
+                  <div className="space-y-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setActiveTab(item.id)}
+                          className={`group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-bold transition-all ${
+                            active
+                              ? "bg-[#BE4B66] text-[#FFFDFB] shadow-[0_8px_18px_-10px_rgba(190,75,102,0.65)]"
+                              : "text-[#3B232B] hover:bg-[#FDF2F5] hover:text-[#A63A54]"
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                active
+                                  ? "text-[#FAF3E3]"
+                                  : "text-[#BE4B66]/80 group-hover:text-[#BE4B66]"
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+
+                          {item.badge !== undefined ? (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                active
+                                  ? "bg-white/20 text-[#FFFDFB]"
+                                  : item.alert
+                                    ? "bg-rose-100 text-[#A63A54]"
+                                    : "bg-[#FCF9F7] text-[#593D46]"
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+          </div>
+
+          {/* Sidebar Footer Quick Links */}
+          <div className="mt-6 space-y-1 border-t border-[rgba(190,75,102,0.12)] pt-4 text-[12.5px] font-semibold text-[#593D46]">
+            <Link
+              href="/"
+              target="_blank"
+              className="flex items-center justify-between rounded-lg px-3 py-1.5 hover:bg-[#FDF2F5] hover:text-[#A63A54]"
+            >
+              <span>Xem Trang chủ</span>
+              <span>↗</span>
+            </Link>
+            <Link
+              href="/luyen-de"
+              target="_blank"
+              className="flex items-center justify-between rounded-lg px-3 py-1.5 hover:bg-[#FDF2F5] hover:text-[#A63A54]"
+            >
+              <span>Phòng Luyện đề 3 phần</span>
+              <span>↗</span>
+            </Link>
+          </div>
+        </aside>
+
+        {/* RIGHT MAIN WORKSPACE CONTENT */}
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
+          {/* Active Section Header Row */}
+          <div className="flex flex-col justify-between gap-4 border-b border-[rgba(190,75,102,0.14)] pb-5 sm:flex-row sm:items-end">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-block rounded-full bg-[#FAF3E3] px-3 py-0.5 text-[12px] font-bold text-[#7C5725]">
+                  Quản trị 2T Chem Class · {siteConfig.academicYear}
+                </span>
+                <span
+                  className={`inline-block rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${
+                    backendConnected
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-[#FCEEF2] text-[#A63A54]"
+                  }`}
+                >
+                  {backendConnected
+                    ? "● Đã kết nối BE PostgreSQL"
+                    : "● Chế độ xem trước UI"}
+                </span>
+              </div>
+              <h1 className="mt-2 font-serif text-[26px] leading-snug font-bold text-[#3B232B] sm:text-[31px]">
+                {currentNavMeta.label}
+              </h1>
+              <p className="mt-0.5 text-[14px] font-medium text-[#593D46]">
+                {currentNavMeta.subtitle}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCreateStudentOpen(true)}
+              className="btn-shimmer inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-4 py-2.5 text-[14px] font-bold text-[#FFFDFB] shadow-[0_10px_24px_-10px_rgba(190,75,102,0.45)] hover:bg-[#A63A54] lg:hidden"
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              <span>Tạo tài khoản học sinh</span>
+            </button>
+          </div>
+
+          {/* Toast */}
+          {toastMsg ? (
+            <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[14px] font-bold text-emerald-800">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                <span>{toastMsg}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setToastMsg(null)}
+                className="cursor-pointer rounded p-1 hover:bg-emerald-100"
+                aria-label="Đóng thông báo"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
+
+          {/* Newly Created Credentials Copy Card */}
+          {lastCreatedCredentials ? (
+            <div className="mt-5 flex flex-col justify-between gap-3 rounded-2xl border border-[rgba(200,159,101,0.5)] bg-[#FAF3E3]/80 px-5 py-4 sm:flex-row sm:items-center">
+              <div className="text-[14px] font-medium text-[#3B232B]">
+                <p className="font-bold text-[#7C5725]">
+                  Thông tin tài khoản mới tạo cho {lastCreatedCredentials.fullName}:
+                </p>
+                <p className="mt-1">
+                  Username:{" "}
+                  <strong className="rounded bg-white px-2 py-0.5 font-mono text-[#A63A54]">
+                    {lastCreatedCredentials.username}
+                  </strong>{" "}
+                  · Mật khẩu:{" "}
+                  <strong className="rounded bg-white px-2 py-0.5 font-mono text-[#A63A54]">
+                    {lastCreatedCredentials.password}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(
+                      `Tài khoản 2T Chem Class của ${lastCreatedCredentials.fullName}:\n- Username: ${lastCreatedCredentials.username}\n- Mật khẩu: ${lastCreatedCredentials.password}`,
+                    );
+                    showToast("Đã copy thông tin tài khoản để gửi Zalo!");
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#3B232B] px-3.5 py-2 text-[13px] font-bold text-[#FFFDFB]"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Copy gửi Zalo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLastCreatedCredentials(null)}
+                  className="cursor-pointer rounded-lg p-1.5 text-[#593D46] hover:bg-white"
+                  aria-label="Đóng"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Compact Overview KPI Strip (Only on Students Overview Tab so other tabs feel spacious!) */}
+          {activeTab === "students" ? (
+            <div className="mt-5 grid grid-cols-2 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FFFDFB] sm:grid-cols-4">
+              <div className="px-5 py-3.5">
+                <p className="text-[12.5px] font-semibold text-[#593D46]">Học sinh</p>
+                <p className="mt-0.5 font-serif text-[24px] font-bold text-[#BE4B66]">
+                  {students.length}
+                </p>
+              </div>
+              <div className="border-l border-[rgba(190,75,102,0.14)] px-5 py-3.5">
+                <p className="text-[12.5px] font-semibold text-[#593D46]">
+                  Thiết bị đang gắn
+                </p>
+                <p className="mt-0.5 font-serif text-[24px] font-bold text-[#3B232B]">
+                  {totalDevices}
+                </p>
+              </div>
+              <div className="border-t border-[rgba(190,75,102,0.14)] px-5 py-3.5 sm:border-t-0 sm:border-l">
+                <p className="text-[12.5px] font-semibold text-[#593D46]">
+                  Video bài giảng
+                </p>
+                <p className="mt-0.5 font-serif text-[24px] font-bold text-[#3B232B]">
+                  {totalLessons}
+                </p>
+              </div>
+              <div className="border-t border-l border-[rgba(190,75,102,0.14)] px-5 py-3.5 sm:border-t-0">
+                <p className="text-[12.5px] font-semibold text-[#593D46]">
+                  Tư vấn mới · Hỏi đáp
+                </p>
+                <p className="mt-0.5 font-serif text-[24px] font-bold text-[#3B232B]">
+                  {newLeadsCount} · {unansweredQaCount}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+        {/* ====================================================
+            TAB 1: STUDENTS & DEVICE RESET
+            ==================================================== */}
+        {activeTab === "students" ? (
+          <section className="mt-6 space-y-5">
+            <div className="relative max-w-md">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A63A54]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+                placeholder="Tìm theo tên, username hoặc số điện thoại..."
+                className="w-full rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] py-2.5 pr-4 pl-10 text-[14.5px] font-medium text-[#3B232B] placeholder:text-[#7A5C66]"
+              />
+            </div>
+
+            <div className="space-y-4">
+              {filteredStudents.map((student) => (
+                <article
+                  key={student.id}
+                  className="editorial-card rounded-2xl bg-[#FFFDFB] p-5 sm:p-6"
+                >
+                  <div className="flex flex-col justify-between gap-4 border-b border-[rgba(190,75,102,0.12)] pb-4 md:flex-row md:items-center">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-sans text-[18px] font-bold text-[#3B232B]">
+                          {student.fullName}
+                        </h2>
+                        <span className="rounded-md bg-[#FCF9F7] px-2 py-0.5 font-mono text-[12.5px] font-semibold text-[#593D46]">
+                          @{student.username}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
+                            student.isActive
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-rose-100 text-[#A63A54]"
+                          }`}
+                        >
+                          {student.isActive ? "Đang hoạt động" : "Đang khóa"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[14px] font-medium text-[#593D46]">
+                        SĐT:{" "}
+                        <strong className="text-[#3B232B]">{student.phone}</strong>{" "}
+                        · {student.gradeLabel}
+                        {student.note ? ` · ${student.note}` : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTuitionStudentId(student.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Hạn học phí</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReportStudentId(student.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[rgba(190,75,102,0.28)] bg-[#FCEEF2] px-3 py-2 text-[12.5px] font-bold text-[#A63A54] hover:bg-[#BE4B66] hover:text-[#FFFDFB]"
+                      >
+                        <FileHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Báo cáo PH</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleActive(student.id)}
+                        className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[13px] font-bold text-[#593D46] hover:bg-[#FCEEF2]"
+                      >
+                        {student.isActive ? "Tạm khóa" : "Mở khóa"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDeleteStudent(student.id, student.fullName)
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-[13px] font-bold text-[#A63A54] hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    <div className="lg:col-span-5">
+                      <p className="text-[13px] font-bold text-[#593D46]">
+                        Khóa học được cấp quyền:
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {courses.map((course) => {
+                          const assigned = student.enrolledCourseSlugs.includes(
+                            course.slug,
+                          );
+                          return (
+                            <button
+                              key={course.id}
+                              type="button"
+                              onClick={() =>
+                                void handleToggleCourseAccess(
+                                  student.id,
+                                  course.slug,
+                                )
+                              }
+                              className={`cursor-pointer rounded-full px-3 py-1.5 text-[12.5px] font-bold transition-colors ${
+                                assigned
+                                  ? "bg-[#BE4B66] text-[#FFFDFB]"
+                                  : "border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] text-[#593D46] hover:bg-[#FCEEF2]"
+                              }`}
+                            >
+                              {assigned ? "✓ " : "+ "}
+                              {course.cohortTag} ({course.gradeTag})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-7">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#593D46]">
+                          <MonitorSmartphone
+                            className="h-4 w-4 text-[#BE4B66]"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Thiết bị đã đăng nhập ({student.devices.length}/
+                            {student.maxDevices})
+                          </span>
+                        </p>
+
+                        <button
+                          type="button"
+                          disabled={student.devices.length === 0}
+                          onClick={() =>
+                            void handleResetDevices(
+                              student.id,
+                              student.fullName,
+                            )
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-1.5 text-[13px] font-bold text-[#7C5725] transition-colors hover:bg-[#F3E5C8] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reset thiết bị</span>
+                        </button>
+                      </div>
+
+                      {student.devices.length === 0 ? (
+                        <p className="mt-2 rounded-xl border border-dashed border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-3.5 py-2.5 text-[13px] font-medium text-[#593D46]">
+                          Chưa gắn thiết bị nào — học sinh sẵn sàng đăng nhập máy mới.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2">
+                          {student.devices.map((dev) => (
+                            <li
+                              key={dev.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] px-3.5 py-2 text-[13px]"
+                            >
+                              <span className="font-bold text-[#3B232B]">
+                                {dev.deviceName}{" "}
+                                <span className="font-medium text-[#593D46]">
+                                  ({dev.ipAddress || "IP ẩn"})
+                                </span>
+                              </span>
+                              <span className="font-semibold text-[#A63A54]">
+                                {dev.lastActive || "Đã đăng nhập"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* ====================================================
+            TAB 2: COURSES, YEARLY COHORT EDIT (K11 -> K12) & LESSONS
+            ==================================================== */}
+        {activeTab === "courses" ? (
+          <section className="mt-6 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-5">
+              <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13.5px] font-bold text-[#593D46]">
+                    Chọn khóa học để quản lý:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCourseForm((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#FCEEF2] px-2.5 py-1 text-[12px] font-bold text-[#A63A54] hover:bg-[#BE4B66] hover:text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{showNewCourseForm ? "Đóng" : "Khóa mới"}</span>
+                  </button>
+                </div>
+
+                {showNewCourseForm ? (
+                  <form
+                    onSubmit={handleCreateCourse}
+                    className="mt-3 space-y-2.5 rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FDF2F5]/60 p-3.5"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={newCourseTitle}
+                      onChange={(e) => setNewCourseTitle(e.target.value)}
+                      placeholder="Tên khóa mới (vd: Khóa 2K10 XPS – Hóa 12)"
+                      className="w-full rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13.5px]"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={newCourseGrade}
+                        onChange={(e) =>
+                          setNewCourseGrade(
+                            e.target.value as Exclude<GradeFilter, "ALL">,
+                          )
+                        }
+                        className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-2.5 py-2 text-[13px] font-semibold"
+                      >
+                        <option value="GRADE_12">Hóa 12</option>
+                        <option value="GRADE_11">Hóa 11</option>
+                        <option value="GRADE_10">Hóa 10</option>
+                        <option value="KHTN">KHTN 9</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={newCourseCohort}
+                        onChange={(e) => setNewCourseCohort(e.target.value)}
+                        placeholder="Nhãn (2K10 XPS)"
+                        className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-2.5 py-2 text-[13px]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={newCourseSchedule}
+                      onChange={(e) => setNewCourseSchedule(e.target.value)}
+                      placeholder="Lịch học (vd: 19h30 T2,4,6)"
+                      className="w-full rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13px]"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full cursor-pointer rounded-lg bg-[#BE4B66] py-2 text-[13px] font-bold text-white hover:bg-[#A63A54]"
+                    >
+                      Tạo khóa học mới
+                    </button>
+                  </form>
+                ) : null}
+
+                <div className="mt-3 space-y-2">
+                  {courses.map((course) => (
+                    <button
+                      key={course.id}
+                      type="button"
+                      onClick={() => handleSelectCourse(course.id)}
+                      className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-left text-[14.5px] font-bold transition-colors ${
+                        course.id === activeCourse.id
+                          ? "bg-[#FCEEF2] text-[#A63A54]"
+                          : "bg-[#FCF9F7] text-[#3B232B] hover:bg-[#FDF2F5]"
+                      }`}
+                    >
+                      <span className="truncate">{course.title}</span>
+                      <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Edit Course Cohort/Schedule (K11 -> K12 every new year!) */}
+              <form
+                onSubmit={handleSaveCourseYearMeta}
+                className="editorial-card space-y-3.5 rounded-2xl bg-[#FFFDFB] p-5"
+              >
+                <h2 className="flex items-center gap-2 font-sans text-[16.5px] font-bold text-[#3B232B]">
+                  <Calendar className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
+                  <span>Cập nhật khóa học theo năm mới (vd: K11 → K12)</span>
+                </h2>
+
+                <div>
+                  <label
+                    htmlFor="edit-course-title"
+                    className="block text-[13px] font-bold text-[#3B232B]"
+                  >
+                    Tên khóa học hiển thị
+                  </label>
+                  <input
+                    id="edit-course-title"
+                    type="text"
+                    value={courseTitleEdit}
+                    onChange={(e) => setCourseTitleEdit(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="edit-course-cohort"
+                      className="block text-[13px] font-bold text-[#3B232B]"
+                    >
+                      Nhãn niên khóa (2K9/2K10/2K11)
+                    </label>
+                    <input
+                      id="edit-course-cohort"
+                      type="text"
+                      value={courseCohortEdit}
+                      onChange={(e) => setCourseCohortEdit(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="edit-course-schedule"
+                      className="block text-[13px] font-bold text-[#3B232B]"
+                    >
+                      Lịch học ca mới
+                    </label>
+                    <input
+                      id="edit-course-schedule"
+                      type="text"
+                      value={courseScheduleEdit}
+                      onChange={(e) => setCourseScheduleEdit(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2.5 text-[14px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
+                >
+                  <Save className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
+                  <span>Lưu thay đổi khóa học</span>
+                </button>
+              </form>
+
+              {/* Add Bunny Stream Lesson */}
+              <form
+                onSubmit={handleAddLesson}
+                className="editorial-card space-y-4 rounded-2xl bg-[#FFFDFB] p-5"
+              >
+                <h2 className="font-sans text-[16.5px] font-bold text-[#3B232B]">
+                  + Thêm bài giảng mới (Bunny Stream)
+                </h2>
+
+                <div>
+                  <label
+                    htmlFor="admin-chapter"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Thuộc chương
+                  </label>
+                  <select
+                    id="admin-chapter"
+                    value={lessonChapterId}
+                    onChange={(e) => setLessonChapterId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                  >
+                    {activeCourse.chapters.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-lesson-title"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Tên bài giảng <span className="text-[#BE4B66]">*</span>
+                  </label>
+                  <input
+                    id="admin-lesson-title"
+                    type="text"
+                    required
+                    value={lessonTitle}
+                    onChange={(e) => setLessonTitle(e.target.value)}
+                    placeholder="Ví dụ: Bài 8: Chữa đề luyện thi số 1"
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="admin-bunny-id"
+                      className="block text-[13.5px] font-bold text-[#3B232B]"
+                    >
+                      Bunny Video ID / Link nhúng
+                    </label>
+                    <input
+                      id="admin-bunny-id"
+                      type="text"
+                      value={lessonBunnyId}
+                      onChange={(e) => setLessonBunnyId(e.target.value)}
+                      placeholder="vd: 7e8a9c01-..."
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="admin-duration"
+                      className="block text-[13.5px] font-bold text-[#3B232B]"
+                    >
+                      Thời lượng
+                    </label>
+                    <input
+                      id="admin-duration"
+                      type="text"
+                      value={lessonDuration}
+                      onChange={(e) => setLessonDuration(e.target.value)}
+                      placeholder="95:00"
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[13.5px] font-bold text-[#3B232B]">
+                    Tài liệu PDF bài giảng kèm theo (tùy chọn)
+                  </label>
+                  <label className="mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[rgba(190,75,102,0.3)] bg-[#FCF9F7] px-3.5 py-2.5 text-[13.5px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {uploadingField === "lesson-pdf"
+                        ? "Đang tải PDF bài giảng..."
+                        : lessonPdfUrl
+                          ? `✓ Đã tải: ${lessonPdfName} (Đổi file)`
+                          : "Tải file PDF bài giảng từ máy tính"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleFileUpload(
+                          e.target.files?.[0],
+                          "lesson-pdf",
+                          (url, originalName) => {
+                            setLessonPdfUrl(url);
+                            setLessonPdfName(originalName);
+                          },
+                        );
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Thêm vào khóa học</span>
+                </button>
+              </form>
+            </div>
+
+            <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-6 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(190,75,102,0.12)] pb-4">
+                <div>
+                  <h2 className="font-sans text-[19px] font-bold text-[#3B232B]">
+                    {activeCourse.title}
+                  </h2>
+                  <p className="text-[13.5px] font-medium text-[#593D46]">
+                    {activeCourse.schedule}
+                  </p>
+                </div>
+                <Link
+                  href={`/hoc-tap/${activeCourse.slug}`}
+                  className="rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FAF3E3] px-3.5 py-2 text-[13px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
+                >
+                  Xem thử giao diện HS →
+                </Link>
+              </div>
+
+              {/* Quick Add Chapter Form */}
+              <form
+                onSubmit={handleAddChapter}
+                className="mt-4 flex flex-col gap-2 sm:flex-row"
+              >
+                <input
+                  type="text"
+                  value={newChapterTitle}
+                  onChange={(e) => setNewChapterTitle(e.target.value)}
+                  placeholder="Tên chương mới (vd: Chương 2: Carbohydrate)..."
+                  className="flex-1 rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2 text-[13.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Thêm chương</span>
+                </button>
+              </form>
+
+              <div className="mt-5 space-y-5">
+                {activeCourse.chapters.map((chapter) => (
+                  <div key={chapter.id}>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-sans text-[15.5px] font-bold text-[#A63A54]">
+                        {chapter.title} ({chapter.lessons.length} bài)
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDeleteChapter(chapter.id, chapter.title)
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-bold text-[#A63A54] hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Xóa chương</span>
+                      </button>
+                    </div>
+                    <ul className="mt-2.5 divide-y divide-[rgba(190,75,102,0.1)] rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7]">
+                      {chapter.lessons.map((lesson) => (
+                        <li
+                          key={lesson.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[14px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-[#3B232B]">
+                              {lesson.title}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[12px] text-[#593D46]">
+                              Bunny ID: {lesson.bunnyVideoId} ·{" "}
+                              {lesson.durationLabel}
+                              {lesson.attachmentName
+                                ? ` · PDF: ${lesson.attachmentName}`
+                                : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDeleteLesson(chapter.id, lesson.id)
+                            }
+                            className="cursor-pointer rounded-lg border border-rose-200 p-1.5 text-[#A63A54] hover:bg-rose-50"
+                            aria-label="Xóa bài giảng"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* ====================================================
+            TAB 3: DYNAMIC YEAR, AVATAR, BANNER & SCHEDULE POSTERS
+            (Mỗi năm học mới K11 -> K12 chỉ việc upload ảnh mới tại đây!)
+            ==================================================== */}
+        {activeTab === "media" ? (
+          <section className="mt-6 space-y-7">
+            {/* Site-Wide Academic Year, Avatar & Main Banner */}
+            <form
+              onSubmit={handleSaveSiteConfig}
+              className="editorial-card rounded-2xl bg-[#FFFDFB] p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(190,75,102,0.12)] pb-4">
+                <div>
+                  <h2 className="font-sans text-[19px] font-bold text-[#3B232B]">
+                    Cấu hình Năm học, Ảnh đại diện &amp; Banner Trang chủ
+                  </h2>
+                  <p className="mt-0.5 text-[14px] font-medium text-[#593D46]">
+                    Mỗi khi sang năm học mới (khóa 2K10 lên Lớp 12, 2K11 lên Lớp 11...), cô đổi năm học và tải ảnh mới trực tiếp tại đây mà không cần sửa code.
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  <span>Lưu cấu hình Trang chủ</span>
+                </button>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="space-y-4 lg:col-span-5">
+                  <div>
+                    <label
+                      htmlFor="cfg-year"
+                      className="block text-[13.5px] font-bold text-[#3B232B]"
+                    >
+                      Năm học hiện tại
+                    </label>
+                    <input
+                      id="cfg-year"
+                      type="text"
+                      value={siteConfig.academicYear}
+                      onChange={(e) =>
+                        setSiteConfig((prev) => ({
+                          ...prev,
+                          academicYear: e.target.value,
+                        }))
+                      }
+                      placeholder="2026 – 2027"
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-semibold text-[#3B232B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-hotline"
+                      className="block text-[13.5px] font-bold text-[#3B232B]"
+                    >
+                      Hotline / Zalo hiển thị
+                    </label>
+                    <input
+                      id="cfg-hotline"
+                      type="text"
+                      value={siteConfig.hotlineDisplay}
+                      onChange={(e) =>
+                        setSiteConfig((prev) => ({
+                          ...prev,
+                          hotlineDisplay: e.target.value,
+                        }))
+                      }
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-address"
+                      className="block text-[13.5px] font-bold text-[#3B232B]"
+                    >
+                      Địa chỉ lớp trực tiếp
+                    </label>
+                    <input
+                      id="cfg-address"
+                      type="text"
+                      value={siteConfig.address}
+                      onChange={(e) =>
+                        setSiteConfig((prev) => ({
+                          ...prev,
+                          address: e.target.value,
+                        }))
+                      }
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+
+                  {/* VietQR Tuition Settings */}
+                  <div className="rounded-2xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/55 p-4 space-y-3">
+                    <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#7C5725]">
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      <span>Cấu hình VietQR nhắc gia hạn học phí</span>
+                    </p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <select
+                        value={siteConfig.bankBin || "970422"}
+                        onChange={(e) => {
+                          const found = POPULAR_VN_BANKS.find(
+                            (b) => b.bin === e.target.value,
+                          );
+                          setSiteConfig((prev) => ({
+                            ...prev,
+                            bankBin: e.target.value,
+                            bankName: found?.name || prev.bankName,
+                          }));
+                        }}
+                        className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13px] font-semibold text-[#3B232B]"
+                      >
+                        {POPULAR_VN_BANKS.map((b) => (
+                          <option key={b.bin} value={b.bin}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={siteConfig.bankAccountNo || ""}
+                        onChange={(e) =>
+                          setSiteConfig((prev) => ({
+                            ...prev,
+                            bankAccountNo: e.target.value,
+                          }))
+                        }
+                        placeholder="Số tài khoản ngân hàng"
+                        className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 font-mono text-[13px] font-semibold text-[#3B232B]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={siteConfig.bankAccountName || ""}
+                        onChange={(e) =>
+                          setSiteConfig((prev) => ({
+                            ...prev,
+                            bankAccountName: e.target.value,
+                          }))
+                        }
+                        placeholder="Chủ TK (không dấu)"
+                        className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13px] font-medium text-[#3B232B]"
+                      />
+                      <input
+                        type="text"
+                        value={siteConfig.tuitionNote || "HP 2TChem"}
+                        onChange={(e) =>
+                          setSiteConfig((prev) => ({
+                            ...prev,
+                            tuitionNote: e.target.value,
+                          }))
+                        }
+                        placeholder="Cú pháp CK"
+                        className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13px] font-medium text-[#3B232B]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Avatar & Main Banner Upload Previewers */}
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:col-span-7">
+                  {/* Avatar */}
+                  <div className="rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-4">
+                    <p className="text-[13.5px] font-bold text-[#3B232B]">
+                      Ảnh chân dung Cô Thảo (Hero)
+                    </p>
+                    <div className="relative mx-auto mt-3 aspect-[4/5] w-36 overflow-hidden rounded-t-full rounded-b-2xl border border-[rgba(200,159,101,0.5)] bg-[#FCEEF2]">
+                      <Image
+                        src={siteConfig.teacherAvatarUrl}
+                        alt="Ảnh chân dung Cô Thảo"
+                        fill
+                        sizes="144px"
+                        className="object-cover object-top"
+                      />
+                    </div>
+                    <label className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.25)] bg-[#FFFDFB] px-3 py-2 text-[13px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {uploadingField === "avatar"
+                          ? "Đang tải lên..."
+                          : "Đổi ảnh chân dung mới"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          void handleFileUpload(
+                            e.target.files?.[0],
+                            "avatar",
+                            (url) =>
+                              setSiteConfig((prev) => ({
+                                ...prev,
+                                teacherAvatarUrl: url,
+                              })),
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  {/* Main Banner */}
+                  <div className="flex flex-col justify-between rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-4">
+                    <div>
+                      <p className="text-[13.5px] font-bold text-[#3B232B]">
+                        Banner ngang 2T Chem Class
+                      </p>
+                      <div className="relative mt-3 aspect-[2.4/1] w-full overflow-hidden rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCEEF2]">
+                        <Image
+                          src={siteConfig.mainBannerUrl}
+                          alt="Banner chính 2T Chem Class"
+                          fill
+                          sizes="280px"
+                          className="object-cover"
+                        />
+                      </div>
+                    </div>
+                    <label className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.25)] bg-[#FFFDFB] px-3 py-2 text-[13px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {uploadingField === "banner"
+                          ? "Đang tải lên..."
+                          : "Tải Banner năm mới"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          void handleFileUpload(
+                            e.target.files?.[0],
+                            "banner",
+                            (url) =>
+                              setSiteConfig((prev) => ({
+                                ...prev,
+                                mainBannerUrl: url,
+                              })),
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            {/* Upload & Manage Yearly Schedule / Enrollment Posters */}
+            <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
+              <form
+                onSubmit={handleAddPoster}
+                className="editorial-card space-y-4 rounded-2xl bg-[#FFFDFB] p-5 lg:col-span-5"
+              >
+                <h3 className="font-sans text-[17px] font-bold text-[#3B232B]">
+                  + Đăng Poster Lịch học / Tuyển sinh mới
+                </h3>
+
+                <div>
+                  <label className="inline-flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[rgba(190,75,102,0.3)] bg-[#FCF9F7] px-4 py-6 text-center transition-colors hover:bg-[#FDF2F5]">
+                    {newPosterImageUrl ? (
+                      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl">
+                        <Image
+                          src={newPosterImageUrl}
+                          alt="Preview poster mới"
+                          fill
+                          sizes="320px"
+                          className="object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <ImagePlus
+                          className="h-7 w-7 text-[#BE4B66]"
+                          aria-hidden="true"
+                        />
+                        <span className="text-[13.5px] font-bold text-[#3B232B]">
+                          {uploadingField === "new-poster"
+                            ? "Đang tải ảnh lên..."
+                            : "Chọn file ảnh Poster (PNG/JPG)"}
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        void handleFileUpload(
+                          e.target.files?.[0],
+                          "new-poster",
+                          (url) => setNewPosterImageUrl(url),
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="poster-title"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Tiêu đề Poster <span className="text-[#BE4B66]">*</span>
+                  </label>
+                  <input
+                    id="poster-title"
+                    type="text"
+                    required
+                    value={newPosterTitle}
+                    onChange={(e) => setNewPosterTitle(e.target.value)}
+                    placeholder="Ví dụ: Lịch học năm học 2027 – 2028 (2K10 lên 12)"
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="poster-badge"
+                      className="block text-[13px] font-bold text-[#3B232B]"
+                    >
+                      Nhãn ngắn
+                    </label>
+                    <input
+                      id="poster-badge"
+                      type="text"
+                      value={newPosterBadge}
+                      onChange={(e) => setNewPosterBadge(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px] font-medium text-[#3B232B]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="poster-layout"
+                      className="block text-[13px] font-bold text-[#3B232B]"
+                    >
+                      Khổ ảnh
+                    </label>
+                    <select
+                      id="poster-layout"
+                      value={newPosterLayout}
+                      onChange={(e) =>
+                        setNewPosterLayout(
+                          e.target.value as "LANDSCAPE" | "PORTRAIT",
+                        )
+                      }
+                      className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px] font-medium text-[#3B232B]"
+                    >
+                      <option value="LANDSCAPE">Ảnh ngang (3:2)</option>
+                      <option value="PORTRAIT">Ảnh đứng (4:5)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="poster-sub"
+                    className="block text-[13px] font-bold text-[#3B232B]"
+                  >
+                    Mô tả ngắn
+                  </label>
+                  <input
+                    id="poster-sub"
+                    type="text"
+                    value={newPosterSubtitle}
+                    onChange={(e) => setNewPosterSubtitle(e.target.value)}
+                    placeholder="Khung giờ các lớp 12, 11, 10 & Lớp 9..."
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Đăng lên Bảng tin Trang chủ</span>
+                </button>
+              </form>
+
+              {/* Current Posters List */}
+              <div className="space-y-4 lg:col-span-7">
+                {posters.map((poster) => (
+                  <div
+                    key={poster.id}
+                    className="editorial-card flex flex-col gap-4 rounded-2xl bg-[#FFFDFB] p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="relative aspect-[3/2] w-full shrink-0 overflow-hidden rounded-xl bg-[#FCEEF2] sm:w-40">
+                      <Image
+                        src={poster.imageUrl}
+                        alt={poster.title}
+                        fill
+                        sizes="160px"
+                        className="object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-[#FAF3E3] px-2.5 py-0.5 text-[11.5px] font-bold text-[#7C5725]">
+                          {poster.academicYear}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${
+                            poster.isPublished
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {poster.isPublished ? "Đang hiện Trang chủ" : "Đã ẩn (Lưu trữ)"}
+                        </span>
+                      </div>
+                      <h4 className="mt-1.5 font-sans text-[16px] font-bold text-[#3B232B]">
+                        {poster.title}
+                      </h4>
+                      <p className="mt-0.5 line-clamp-2 text-[13.5px] font-medium text-[#593D46]">
+                        {poster.subtitle}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePosterPublish(poster)}
+                          className="cursor-pointer rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-1.5 text-[12.5px] font-bold text-[#3B232B] hover:bg-[#FCEEF2]"
+                        >
+                          {poster.isPublished ? "Ẩn (Lưu trữ năm cũ)" : "Hiện lại"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePoster(poster.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-[12.5px] font-bold text-[#A63A54] hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xóa</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* ====================================================
+            TAB 4: FREE EXAM PDF BANK
+            ==================================================== */}
+        {activeTab === "exams" ? (
+          <section className="mt-6 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
+            <form
+              onSubmit={handleAddExam}
+              className="editorial-card space-y-4 rounded-2xl bg-[#FFFDFB] p-5 lg:col-span-4"
+            >
+              <h2 className="font-sans text-[17px] font-bold text-[#3B232B]">
+                + Đăng đề ôn tập PDF mới
+              </h2>
+
+              <div>
+                <label
+                  htmlFor="admin-exam-title"
+                  className="block text-[13.5px] font-bold text-[#3B232B]"
+                >
+                  Tên đề thi <span className="text-[#BE4B66]">*</span>
+                </label>
+                <input
+                  id="admin-exam-title"
+                  type="text"
+                  required
+                  value={examTitle}
+                  onChange={(e) => setExamTitle(e.target.value)}
+                  placeholder="Ví dụ: Đề ôn tập CKI Hóa 11 – Số 1"
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="admin-exam-grade"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Khối lớp
+                  </label>
+                  <select
+                    id="admin-exam-grade"
+                    value={examGrade}
+                    onChange={(e) =>
+                      setExamGrade(
+                        e.target.value as Exclude<GradeFilter, "ALL">,
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                  >
+                    <option value="GRADE_12">Hóa 12</option>
+                    <option value="GRADE_11">Hóa 11</option>
+                    <option value="GRADE_10">Hóa 10</option>
+                    <option value="KHTN">KHTN 9</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-exam-cat"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Phân loại
+                  </label>
+                  <select
+                    id="admin-exam-cat"
+                    value={examCategory}
+                    onChange={(e) => setExamCategory(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                  >
+                    <option value="Giữa kì I">Giữa kì I</option>
+                    <option value="Cuối kì I">Cuối kì I</option>
+                    <option value="Chuyên đề">Chuyên đề</option>
+                    <option value="Thi thử THPT">Thi thử THPT</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[rgba(190,75,102,0.3)] bg-[#FCF9F7] px-3.5 py-2.5 text-[13.5px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {uploadingField === "exam-pdf"
+                      ? "Đang tải PDF lên máy chủ..."
+                      : examPdfUrl
+                        ? "Đổi file PDF khác"
+                        : "Chọn & tải file PDF từ máy tính"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      void handleFileUpload(
+                        file,
+                        "exam-pdf",
+                        (url, originalName) => {
+                          setExamPdfUrl(url);
+                          setExamPdfName(originalName);
+                          setExamTitle((prev) =>
+                            prev.trim()
+                              ? prev
+                              : originalName.replace(/\.pdf$/i, ""),
+                          );
+                        },
+                      );
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+
+                {examPdfUrl ? (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-800">
+                    <span className="truncate">
+                      ✓ Đã tải lên: {examPdfName || examPdfUrl.split("/").pop()}
+                    </span>
+                    <a
+                      href={examPdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 font-bold text-[#A63A54] hover:underline"
+                    >
+                      Mở xem
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+
+              <button
+                type="submit"
+                disabled={uploadingField === "exam-pdf"}
+                className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Thêm vào kho đề</span>
+              </button>
+            </form>
+
+            <div className="editorial-card overflow-hidden rounded-2xl bg-[#FFFDFB] lg:col-span-8">
+              <ul className="divide-y divide-[rgba(190,75,102,0.12)]">
+                {exams.map((exam) => {
+                  const hasRealPdf =
+                    Boolean(exam.pdfUrl) &&
+                    exam.pdfUrl !== "#" &&
+                    exam.pdfUrl !== "/tai-lieu";
+                  return (
+                    <li
+                      key={exam.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-[#FCEEF2] px-2.5 py-0.5 text-[12px] font-bold text-[#A63A54]">
+                            {exam.gradeLabel} · {exam.categoryLabel}
+                          </span>
+                          <span className="font-mono text-[12px] font-semibold text-[#593D46]">
+                            {exam.code}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11.5px] font-bold ${
+                              hasRealPdf
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-[#FAF3E3] text-[#7C5725]"
+                            }`}
+                          >
+                            {hasRealPdf ? "✓ Có file PDF" : "Mẫu chưa gắn PDF"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[15px] font-bold text-[#3B232B]">
+                          {exam.title}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {hasRealPdf && exam.pdfUrl ? (
+                          <a
+                            href={exam.pdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[rgba(200,159,101,0.5)] bg-[#FAF3E3] px-3 py-1.5 text-[13px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
+                          >
+                            <FileText className="h-3.5 w-3.5 text-[#8C6530]" aria-hidden="true" />
+                            <span>Mở PDF</span>
+                          </a>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteExam(exam)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-[13px] font-bold text-[#A63A54] hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xóa</span>
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </section>
+        ) : null}
+        {activeTab === "leads" ? (
+          <AdminLeadsTab
+            leads={leads}
+            backendConnected={backendConnected}
+            onChangeLeads={setLeads}
+            onConvertLeadToStudent={(lead) => {
+              setNewFullName(lead.studentName);
+              setNewPhone(lead.phoneOrZalo);
+              const suggested = lead.studentName
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .replace(/đ/gi, "d")
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "")
+                .slice(0, 14);
+              setNewUsername(suggested || `hs${Date.now().toString().slice(-4)}`);
+              setCreateStudentOpen(true);
+            }}
+            showToast={showToast}
+          />
+        ) : null}
+
+        {activeTab === "questions" ? (
+          <AdminQuestionsTab
+            questions={questions}
+            backendConnected={backendConnected}
+            onChangeQuestions={setQuestions}
+            showToast={showToast}
+          />
+        ) : null}
+
+        {activeTab === "quizzes" ? (
+          <AdminQuizzesTab
+            quizzes={quizzes}
+            backendConnected={backendConnected}
+            onChangeQuizzes={setQuizzes}
+            showToast={showToast}
+          />
+        ) : null}
+        </main>
+      </div>
+
+      <AdminParentReportModal
+        student={
+          students.find((s) => s.id === reportStudentId) ?? null
+        }
+        backendConnected={backendConnected}
+        onClose={() => setReportStudentId(null)}
+        onReportCreated={(studentId, report) => {
+          setStudents((prev) =>
+            prev.map((s) =>
+              s.id === studentId
+                ? {
+                    ...s,
+                    parentReports: [report, ...(s.parentReports || [])],
+                  }
+                : s,
+            ),
+          );
+        }}
+        showToast={showToast}
+      />
+
+      <AdminTuitionModal
+        student={
+          students.find((s) => s.id === tuitionStudentId) ?? null
+        }
+        backendConnected={backendConnected}
+        onClose={() => setTuitionStudentId(null)}
+        onExpiryUpdated={(studentId, courseSlug, expiresAt) => {
+          setStudents((prev) =>
+            prev.map((s) =>
+              s.id === studentId
+                ? {
+                    ...s,
+                    enrollments: (s.enrollments || []).map((en) =>
+                      en.courseSlug === courseSlug
+                        ? { ...en, expiresAt }
+                        : en,
+                    ),
+                  }
+                : s,
+            ),
+          );
+        }}
+        showToast={showToast}
+      />
+
+      {/* CREATE STUDENT MODAL */}
+      {createStudentOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-student-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/40 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCreateStudentOpen(false);
+          }}
+        >
+          <div className="editorial-card w-full max-w-md overflow-hidden rounded-[24px] bg-[#FFFDFB]">
+            <div className="flex items-center justify-between border-b border-[rgba(190,75,102,0.14)] bg-[#FCEEF2]/85 px-6 py-4">
+              <h3
+                id="create-student-title"
+                className="font-sans text-[18px] font-bold text-[#3B232B]"
+              >
+                Cấp tài khoản học sinh mới
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateStudentOpen(false)}
+                aria-label="Đóng hộp thoại"
+                className="cursor-pointer rounded-full p-1 text-[#593D46] hover:bg-white"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateStudent} className="space-y-4 p-6">
+              <div>
+                <label
+                  htmlFor="new-stu-name"
+                  className="block text-[13.5px] font-bold text-[#3B232B]"
+                >
+                  Họ tên học sinh <span className="text-[#BE4B66]">*</span>
+                </label>
+                <input
+                  id="new-stu-name"
+                  type="text"
+                  required
+                  value={newFullName}
+                  onChange={(e) => setNewFullName(e.target.value)}
+                  placeholder="Ví dụ: Lê Nguyễn Hoàng Ngân"
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="new-stu-user"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    Username <span className="text-[#BE4B66]">*</span>
+                  </label>
+                  <input
+                    id="new-stu-user"
+                    type="text"
+                    required
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    placeholder="hoangngan2k9"
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="new-stu-phone"
+                    className="block text-[13.5px] font-bold text-[#3B232B]"
+                  >
+                    SĐT (hiện Watermark)
+                  </label>
+                  <input
+                    id="new-stu-phone"
+                    type="tel"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="0905 xxx xxx"
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-stu-grade"
+                  className="block text-[13.5px] font-bold text-[#3B232B]"
+                >
+                  Khối lớp
+                </label>
+                <input
+                  id="new-stu-grade"
+                  type="text"
+                  value={newGrade}
+                  onChange={(e) => setNewGrade(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14.5px] font-medium text-[#3B232B]"
+                />
+              </div>
+
+              <div>
+                <p className="text-[13.5px] font-bold text-[#3B232B]">
+                  Mở quyền khóa học:
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {courses.map((course) => {
+                    const checked = newSelectedSlugs.includes(course.slug);
+                    return (
+                      <button
+                        key={course.id}
+                        type="button"
+                        onClick={() =>
+                          setNewSelectedSlugs((prev) =>
+                            checked
+                              ? prev.filter((x) => x !== course.slug)
+                              : [...prev, course.slug],
+                          )
+                        }
+                        className={`cursor-pointer rounded-full px-3 py-1.5 text-[12.5px] font-bold ${
+                          checked
+                            ? "bg-[#BE4B66] text-[#FFFDFB]"
+                            : "border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] text-[#593D46]"
+                        }`}
+                      >
+                        {checked ? "✓ " : "+ "}
+                        {course.cohortTag}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-shimmer w-full cursor-pointer rounded-xl bg-[#BE4B66] px-5 py-3 text-[15px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+              >
+                Tạo tài khoản &amp; Sinh mật khẩu tự động
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
