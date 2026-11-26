@@ -11,7 +11,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { requireAdmin } from "../lib/auth";
-import { uploadMiddleware } from "../lib/upload";
+import { persistUploadedFile, uploadMiddleware } from "../lib/upload";
 
 export const adminRouter = Router();
 
@@ -24,19 +24,24 @@ adminRouter.use(requireAdmin);
 adminRouter.post(
   "/upload",
   uploadMiddleware.single("file"),
-  (req, res) => {
-    if (!req.file) {
-      res.status(400).json({ message: "Vui lòng chọn file ảnh hoặc PDF để tải lên." });
-      return;
-    }
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        res
+          .status(400)
+          .json({ message: "Vui lòng chọn file ảnh hoặc PDF để tải lên." });
+        return;
+      }
 
-    res.status(201).json({
-      url: `/api/uploads/${req.file.filename}`,
-      filename: req.file.filename,
-      originalName: req.file.originalname,
-      size: req.file.size,
-      mimeType: req.file.mimetype,
-    });
+      const saved = await persistUploadedFile(req.file, "admin");
+      res.status(201).json(saved);
+    } catch (err) {
+      console.error("POST /admin/upload error:", err);
+      res.status(500).json({
+        message:
+          err instanceof Error ? err.message : "Không thể tải file lên lúc này.",
+      });
+    }
   },
 );
 

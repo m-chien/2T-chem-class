@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../lib/auth";
 import { buildBunnyEmbedUrl } from "../lib/bunny";
-import { uploadImageOnlyMiddleware } from "../lib/upload";
+import { persistUploadedFile, uploadImageOnlyMiddleware } from "../lib/upload";
 import { notifyTelegram } from "../lib/telegram";
 
 export const studentRouter = Router();
@@ -357,15 +357,26 @@ studentRouter.post("/lessons/:lessonId/progress", async (req, res) => {
 studentRouter.post(
   "/upload-question-image",
   uploadImageOnlyMiddleware.single("file"),
-  (req, res) => {
-    if (!req.file) {
-      res.status(400).json({ message: "Vui lòng chọn ảnh chụp bài tập (JPG/PNG)." });
-      return;
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        res
+          .status(400)
+          .json({ message: "Vui lòng chọn ảnh chụp bài tập (JPG/PNG)." });
+        return;
+      }
+      const saved = await persistUploadedFile(req.file, "qa");
+      res.status(201).json({
+        url: saved.url,
+        originalName: saved.originalName,
+      });
+    } catch (err) {
+      console.error("POST /student/upload-question-image error:", err);
+      res.status(500).json({
+        message:
+          err instanceof Error ? err.message : "Không thể tải ảnh chụp vở.",
+      });
     }
-    res.status(201).json({
-      url: `/api/uploads/${req.file.filename}`,
-      originalName: req.file.originalname,
-    });
   },
 );
 
