@@ -59,7 +59,7 @@ export function ChemToolsClient() {
   const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
   return (
-    <main className="editorial-storybook-bg min-h-[75vh] pb-16 font-sans sm:pb-20">
+    <main className="editorial-storybook-bg min-h-[75vh] overflow-x-clip pb-16 font-sans sm:pb-20">
       {/* Header */}
       <section className="relative overflow-hidden border-b border-[rgba(190,75,102,0.16)] bg-gradient-to-br from-[#FDF0F4] via-[#FFFDFB] to-[#FAF3E3]/70 py-6 sm:py-10 lg:py-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">

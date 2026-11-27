@@ -367,11 +367,11 @@ export function PeriodicTableBoard() {
   const selectedCatMeta = CATEGORY_META_MAP[selectedEl.category];
 
   return (
-    <section className="space-y-6">
+    <section className="w-full min-w-0 space-y-6">
       {/* ============================================================
           1. FULL 118-ELEMENT INTERACTIVE PERIODIC TABLE POSTER CARD
           ============================================================ */}
-      <div className="editorial-card overflow-hidden rounded-[24px] bg-[#FFFDFB] p-4 sm:p-6">
+      <div className="editorial-card w-full min-w-0 overflow-hidden rounded-[22px] bg-[#FFFDFB] p-3.5 sm:rounded-[24px] sm:p-6">
         {/* Top Bar: Title + Search + Mode Switcher + Exam Spotlight */}
         <div className="flex flex-col gap-4 border-b border-[rgba(190,75,102,0.14)] pb-4">
           <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
@@ -487,7 +487,7 @@ export function PeriodicTableBoard() {
 
           {/* Interactive Legend Strip for current View Mode */}
           {viewMode === "category" ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="no-scrollbar -mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
               {ELEMENT_CATEGORIES.map((cat) => {
                 const isSelected = activeCategory === cat.id;
                 return (
@@ -499,7 +499,7 @@ export function PeriodicTableBoard() {
                         prev === cat.id ? null : cat.id,
                       )
                     }
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition-all ${
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition-all ${
                       isSelected
                         ? `${cat.bgClass} ${cat.borderClass} ${cat.textClass} ring-2 ring-[#BE4B66]/40`
                         : activeCategory
@@ -600,7 +600,7 @@ export function PeriodicTableBoard() {
         {/* ============================================================
             AUTHENTIC 18-COLUMN PERIODIC TABLE GRID
             ============================================================ */}
-        <div className="mt-3 overflow-x-auto pb-2">
+        <div className="mt-3 w-full max-w-full overflow-x-auto pb-2">
           <div
             className="grid min-w-[1040px] gap-1"
             style={{
@@ -654,10 +654,10 @@ export function PeriodicTableBoard() {
             >
               {/* Specimen Square Tile */}
               <div
-                className={`flex h-[108px] w-[104px] shrink-0 flex-col justify-between rounded-2xl border-2 p-2.5 shadow-xs ${previewCatMeta.bgClass} ${previewCatMeta.borderClass} ${previewCatMeta.textClass}`}
+                className={`flex min-h-[112px] w-[104px] shrink-0 flex-col justify-between rounded-2xl border-2 px-2.5 py-2 shadow-xs ${previewCatMeta.bgClass} ${previewCatMeta.borderClass} ${previewCatMeta.textClass}`}
               >
                 <div className="flex items-baseline justify-between">
-                  <span className="font-mono text-[13px] font-extrabold">
+                  <span className="font-mono text-[12.5px] font-extrabold">
                     {previewEl.z}
                   </span>
                   <span className="text-[10px] font-bold opacity-85">
@@ -665,7 +665,7 @@ export function PeriodicTableBoard() {
                   </span>
                 </div>
                 <div className="text-center">
-                  <p className="font-serif text-[32px] leading-none font-bold">
+                  <p className="font-serif text-[28px] leading-none font-bold">
                     {previewEl.symbol}
                   </p>
                   <p className="mt-1 truncate text-[10.5px] font-bold">
