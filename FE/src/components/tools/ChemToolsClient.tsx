@@ -1,17 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   Atom,
-  CheckCircle2,
   FlaskConical,
   GitBranch,
-  RotateCw,
   Sparkles,
 } from "lucide-react";
-import { CHEM_FLASHCARDS, type ChemFlashcard } from "@/data/chem-tools-data";
+import { ChemFlashcardsBoard } from "@/components/tools/ChemFlashcardsBoard";
 import { PeriodicTableBoard } from "@/components/tools/PeriodicTableBoard";
 import { ReactionGraphBoard } from "@/components/tools/ReactionGraphBoard";
 
@@ -27,23 +25,6 @@ export function ChemToolsClient() {
       setTab(param);
     }
   }, []);
-
-  // 1. Flashcards state
-  const [fcFilter, setFcFilter] = useState<"ALL" | ChemFlashcard["category"]>(
-    "ALL",
-  );
-  const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
-  const [masteredIds, setMasteredIds] = useState<Record<string, boolean>>({});
-
-  const visibleCards = useMemo(
-    () =>
-      fcFilter === "ALL"
-        ? CHEM_FLASHCARDS
-        : CHEM_FLASHCARDS.filter((c) => c.category === fcFilter),
-    [fcFilter],
-  );
-
-  const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
   return (
     <main className="editorial-storybook-bg min-h-[75vh] overflow-x-clip pb-16 font-sans sm:pb-20">
@@ -143,134 +124,9 @@ export function ChemToolsClient() {
         }`}
       >
         {/* ====================================================
-            TOOL 1: FLASHCARDS (MÀU KẾT TỦA & NHẬN BIẾT)
+            TOOL 1: 42 FLASHCARDS (GRID + FOCUS STUDY MODE)
             ==================================================== */}
-        {tab === "flashcards" ? (
-          <section className="space-y-4 sm:space-y-6">
-            <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-              <div className="no-scrollbar -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
-                {(
-                  [
-                    { id: "ALL", label: "Tất cả thẻ" },
-                    { id: "KET_TUA", label: "Màu kết tủa" },
-                    { id: "NHAN_BIET", label: "Nhận biết Khí & Ion" },
-                    { id: "HUU_CO", label: "Phản ứng Hữu cơ" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setFcFilter(item.id)}
-                    className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors sm:text-[13.5px] ${
-                      fcFilter === item.id
-                        ? "bg-[#3B232B] text-[#FFFDFB]"
-                        : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <span className="self-start rounded-full bg-[#FAF3E3] px-3 py-1 text-[12.5px] font-bold text-[#7C5725] sm:self-auto sm:px-3.5 sm:py-1.5 sm:text-[13px]">
-                Đã thuộc: {masteredCount}/{CHEM_FLASHCARDS.length} thẻ
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {visibleCards.map((card) => {
-                const flipped = Boolean(flippedIds[card.id]);
-                const mastered = Boolean(masteredIds[card.id]);
-                return (
-                  <div
-                    key={card.id}
-                    className={`editorial-card flex flex-col justify-between rounded-2xl p-5 transition-all ${
-                      mastered
-                        ? "border-emerald-300 bg-emerald-50/35"
-                        : "bg-[#FFFDFB]"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFlippedIds((prev) => ({
-                          ...prev,
-                          [card.id]: !prev[card.id],
-                        }))
-                      }
-                      className="w-full cursor-pointer text-left"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-[#FCEEF2] px-2.5 py-0.5 text-[11.5px] font-bold text-[#A63A54]">
-                          {card.categoryLabel}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#8C5A68]">
-                          <RotateCw className="h-3.5 w-3.5" />
-                          <span>{flipped ? "Xem mặt trước" : "Bấm lật đáp án"}</span>
-                        </span>
-                      </div>
-
-                      {!flipped ? (
-                        <div className="py-7 text-center">
-                          <p className="font-serif text-[26px] font-bold text-[#3B232B]">
-                            {card.formula}
-                          </p>
-                          <p className="mt-1.5 text-[14px] font-semibold text-[#593D46]">
-                            {card.title}
-                          </p>
-                          <p className="mt-4 text-[12.5px] font-bold text-[#BE4B66]">
-                            Chạm vào thẻ để kiểm tra màu sắc &amp; hiện tượng →
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="mt-4 space-y-2.5">
-                          <div className="flex items-center gap-3 rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] px-3.5 py-2.5">
-                            <span
-                              className="h-7 w-7 shrink-0 rounded-full shadow-xs"
-                              style={{
-                                backgroundColor: card.swatchHex,
-                                border: `1.5px solid ${card.swatchBorder || "rgba(59,35,43,0.15)"}`,
-                              }}
-                            />
-                            <p className="text-[15px] font-bold text-[#3B232B]">
-                              {card.answerColor}
-                            </p>
-                          </div>
-                          <p className="text-[14px] leading-relaxed font-medium text-[#593D46]">
-                            {card.phenomenon}
-                          </p>
-                          <p className="rounded-xl bg-[#FAF3E3]/75 px-3 py-2 text-[13px] font-semibold text-[#7C5725]">
-                            💡 Bẫy thi: {card.examTip}
-                          </p>
-                        </div>
-                      )}
-                    </button>
-
-                    <div className="mt-4 flex justify-end border-t border-[rgba(190,75,102,0.1)] pt-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMasteredIds((prev) => ({
-                            ...prev,
-                            [card.id]: !prev[card.id],
-                          }))
-                        }
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-bold transition-colors ${
-                          mastered
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-[#FCF9F7] text-[#593D46] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{mastered ? "Đã thuộc thẻ này" : "Đánh dấu đã thuộc"}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
+        {tab === "flashcards" ? <ChemFlashcardsBoard /> : null}
 
         {/* ====================================================
             TOOL 2: INTERACTIVE REACTION GRAPH MINDMAP & PATHFINDER
