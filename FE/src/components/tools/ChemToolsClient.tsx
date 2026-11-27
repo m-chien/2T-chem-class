@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
   Atom,
-  Calculator,
   CheckCircle2,
   FlaskConical,
   GitBranch,
@@ -15,25 +14,23 @@ import {
 } from "lucide-react";
 import {
   CHEM_FLASHCARDS,
-  PERIODIC_ELEMENTS,
   REACTION_CHAINS,
-  parseChemicalFormula,
   type ChemFlashcard,
-  type PeriodicElementItem,
 } from "@/data/chem-tools-data";
+import { PeriodicTableBoard } from "@/components/tools/PeriodicTableBoard";
 
 type ToolTab = "flashcards" | "chains" | "periodic";
 
-const ELEMENT_TONE: Record<PeriodicElementItem["category"], string> = {
-  PHI_KIM: "border-[rgba(190,75,102,0.3)] bg-[#FDF2F5] text-[#A63A54]",
-  KIM_LOAI_KIEM: "border-[rgba(200,159,101,0.45)] bg-[#FAF3E3] text-[#7C5725]",
-  KIM_LOAI_CHUYEN_TIEP: "border-[#D8C6E4] bg-[#F5EFF9] text-[#5B3D73]",
-  KHI_HIEM: "border-emerald-200 bg-emerald-50/70 text-emerald-800",
-  KHAC: "border-[rgba(190,75,102,0.18)] bg-[#FFFDFB] text-[#3B232B]",
-};
-
 export function ChemToolsClient() {
   const [tab, setTab] = useState<ToolTab>("flashcards");
+
+  // Support deep link: /cong-cu-hoa?tab=periodic | ?tab=chains | ?tab=flashcards
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (param === "periodic" || param === "chains" || param === "flashcards") {
+      setTab(param);
+    }
+  }, []);
 
   // 1. Flashcards state
   const [fcFilter, setFcFilter] = useState<"ALL" | ChemFlashcard["category"]>(
@@ -45,12 +42,6 @@ export function ChemToolsClient() {
   // 2. Reaction Chains state
   const [activeChainId, setActiveChainId] = useState(REACTION_CHAINS[0].id);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
-
-  // 3. Periodic & Molar Mass Calculator state
-  const [selectedEl, setSelectedEl] = useState<PeriodicElementItem>(
-    PERIODIC_ELEMENTS.find((e) => e.symbol === "Fe") ?? PERIODIC_ELEMENTS[0],
-  );
-  const [formulaInput, setFormulaInput] = useState("CH3COOC2H5");
 
   const visibleCards = useMemo(
     () =>
@@ -64,11 +55,6 @@ export function ChemToolsClient() {
     REACTION_CHAINS.find((c) => c.id === activeChainId) ?? REACTION_CHAINS[0];
   const activeStep =
     activeChain.steps[activeStepIdx] ?? activeChain.steps[0];
-
-  const formulaResult = useMemo(
-    () => parseChemicalFormula(formulaInput),
-    [formulaInput],
-  );
 
   const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
@@ -154,13 +140,17 @@ export function ChemToolsClient() {
             >
               <Atom className="h-4 w-4 shrink-0" />
               <span className="sm:hidden">Tuần hoàn</span>
-              <span className="hidden sm:inline">Bảng Tuần Hoàn &amp; Tính nhanh M</span>
+              <span className="hidden sm:inline">Bảng Tuần Hoàn 118 NT &amp; Tính M</span>
             </button>
           </div>
         </div>
       </section>
 
-      <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-9 lg:px-8">
+      <div
+        className={`mx-auto px-4 pt-5 sm:px-6 sm:pt-9 lg:px-8 ${
+          tab === "periodic" ? "max-w-[1380px]" : "max-w-6xl"
+        }`}
+      >
         {/* ====================================================
             TOOL 1: FLASHCARDS (MÀU KẾT TỦA & NHẬN BIẾT)
             ==================================================== */}
@@ -378,152 +368,9 @@ export function ChemToolsClient() {
         ) : null}
 
         {/* ====================================================
-            TOOL 3: PERIODIC TABLE + FAST MOLAR MASS CALCULATOR
+            TOOL 3: FULL 118-ELEMENT PERIODIC TABLE + MOLAR MASS CALC
             ==================================================== */}
-        {tab === "periodic" ? (
-          <section className="grid grid-cols-1 items-start gap-5 sm:gap-7 lg:grid-cols-12">
-            {/* LEFT (7 cols): Interactive Frequent Elements Board */}
-            <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-4 sm:p-6 lg:col-span-7">
-              <h2 className="font-serif text-[19px] leading-snug font-bold text-[#3B232B] sm:text-[21px]">
-                28 Nguyên tố xuất hiện 95% trong đề thi Hóa
-              </h2>
-              <p className="mt-1 text-[13.5px] font-medium text-[#593D46] sm:text-[14px]">
-                Chạm vào từng ô nguyên tố để xem nhanh nguyên tử khối M (chuẩn SGK mới), cấu hình electron và hóa trị.
-              </p>
-
-              <div className="mt-4 grid grid-cols-4 gap-1.5 sm:mt-5 sm:grid-cols-7 sm:gap-2">
-                {PERIODIC_ELEMENTS.map((el) => {
-                  const active = el.symbol === selectedEl.symbol;
-                  return (
-                    <button
-                      key={el.symbol}
-                      type="button"
-                      onClick={() => setSelectedEl(el)}
-                      className={`cursor-pointer rounded-xl border p-2 text-center transition-all ${
-                        active
-                          ? "scale-[1.04] border-[#BE4B66] bg-[#BE4B66] text-[#FFFDFB] shadow-sm"
-                          : `${ELEMENT_TONE[el.category]} hover:scale-[1.02]`
-                      }`}
-                    >
-                      <p className="text-left text-[10px] font-bold opacity-80">
-                        {el.z}
-                      </p>
-                      <p className="font-serif text-[18px] leading-tight font-bold">
-                        {el.symbol}
-                      </p>
-                      <p className="mt-0.5 text-[11px] font-semibold opacity-90">
-                        {el.mass}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Selected Element Inspector */}
-              <div className="mt-6 rounded-2xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/55 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[12.5px] font-bold text-[#8C6530]">
-                      Số hiệu Z = {selectedEl.z} · Nhóm {selectedEl.groupLabel}
-                    </span>
-                    <h3 className="font-serif text-[24px] font-bold text-[#3B232B]">
-                      {selectedEl.symbol} — {selectedEl.nameVi} (M ={" "}
-                      {selectedEl.mass})
-                    </h3>
-                  </div>
-                  <span className="rounded-full bg-[#FFFDFB] px-3.5 py-1 font-mono text-[13.5px] font-bold text-[#A63A54]">
-                    {selectedEl.electronConfig}
-                  </span>
-                </div>
-                <p className="mt-2 text-[14px] font-semibold text-[#3B232B]">
-                  Hóa trị / Số oxi hóa thường gặp:{" "}
-                  <span className="text-[#A63A54]">
-                    {selectedEl.commonValences}
-                  </span>
-                </p>
-                <p className="mt-1.5 text-[14.5px] leading-relaxed font-medium text-[#593D46]">
-                  {selectedEl.highlightNote}
-                </p>
-              </div>
-            </div>
-
-            {/* RIGHT (5 cols): Fast Molar Mass (M) Calculator */}
-            <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-6 lg:col-span-5">
-              <div className="flex items-center gap-2 text-[#A63A54]">
-                <Calculator className="h-5 w-5" aria-hidden="true" />
-                <h2 className="font-serif text-[21px] font-bold text-[#3B232B]">
-                  Tính nhanh Phân tử khối (M)
-                </h2>
-              </div>
-              <p className="mt-1 text-[14px] font-medium text-[#593D46]">
-                Nhập công thức hóa học (hỗ trợ cả ngoặc đơn như{" "}
-                <code>Fe2(SO4)3</code>, <code>Ca(OH)2</code>,{" "}
-                <code>(C17H35COO)3C3H5</code>):
-              </p>
-
-              <input
-                type="text"
-                value={formulaInput}
-                onChange={(e) => setFormulaInput(e.target.value)}
-                placeholder="Ví dụ: CH3COOC2H5"
-                className="mt-4 w-full rounded-xl border border-[rgba(190,75,102,0.28)] bg-[#FCF9F7] px-4 py-3 font-mono text-[17px] font-bold text-[#3B232B]"
-              />
-
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {[
-                  "CH3COOC2H5",
-                  "C6H12O6",
-                  "Fe2(SO4)3",
-                  "BaSO4",
-                  "Ca(OH)2",
-                  "(C17H35COO)3C3H5",
-                ].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => setFormulaInput(sample)}
-                    className="cursor-pointer rounded-full border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2.5 py-1 font-mono text-[11.5px] font-bold text-[#593D46] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
-
-              {formulaResult.error ? (
-                <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-[13.5px] font-semibold text-[#A63A54]">
-                  {formulaResult.error}
-                </p>
-              ) : (
-                <div className="mt-5 space-y-4">
-                  <div className="rounded-2xl bg-[#FDF2F5] p-4 text-center">
-                    <p className="text-[13px] font-bold text-[#A63A54]">
-                      Phân tử khối (g/mol)
-                    </p>
-                    <p className="mt-1 font-serif text-[36px] font-bold text-[#3B232B]">
-                      M = {formulaResult.molarMass}
-                    </p>
-                  </div>
-
-                  <div className="divide-y divide-[rgba(190,75,102,0.12)] rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7]">
-                    {formulaResult.composition.map((item) => (
-                      <div
-                        key={item.symbol}
-                        className="flex items-center justify-between px-4 py-2.5 text-[14px]"
-                      >
-                        <span className="font-bold text-[#3B232B]">
-                          {item.symbol} × {item.count}
-                        </span>
-                        <span className="font-medium text-[#593D46]">
-                          {item.mass} đvC ({item.percent}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-        ) : null}
+        {tab === "periodic" ? <PeriodicTableBoard /> : null}
       </div>
     </main>
   );
