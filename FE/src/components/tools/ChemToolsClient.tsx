@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  ArrowRight,
   Atom,
   CheckCircle2,
   FlaskConical,
@@ -12,12 +11,9 @@ import {
   RotateCw,
   Sparkles,
 } from "lucide-react";
-import {
-  CHEM_FLASHCARDS,
-  REACTION_CHAINS,
-  type ChemFlashcard,
-} from "@/data/chem-tools-data";
+import { CHEM_FLASHCARDS, type ChemFlashcard } from "@/data/chem-tools-data";
 import { PeriodicTableBoard } from "@/components/tools/PeriodicTableBoard";
+import { ReactionGraphBoard } from "@/components/tools/ReactionGraphBoard";
 
 type ToolTab = "flashcards" | "chains" | "periodic";
 
@@ -39,10 +35,6 @@ export function ChemToolsClient() {
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [masteredIds, setMasteredIds] = useState<Record<string, boolean>>({});
 
-  // 2. Reaction Chains state
-  const [activeChainId, setActiveChainId] = useState(REACTION_CHAINS[0].id);
-  const [activeStepIdx, setActiveStepIdx] = useState(0);
-
   const visibleCards = useMemo(
     () =>
       fcFilter === "ALL"
@@ -50,11 +42,6 @@ export function ChemToolsClient() {
         : CHEM_FLASHCARDS.filter((c) => c.category === fcFilter),
     [fcFilter],
   );
-
-  const activeChain =
-    REACTION_CHAINS.find((c) => c.id === activeChainId) ?? REACTION_CHAINS[0];
-  const activeStep =
-    activeChain.steps[activeStepIdx] ?? activeChain.steps[0];
 
   const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
@@ -148,7 +135,11 @@ export function ChemToolsClient() {
 
       <div
         className={`mx-auto px-4 pt-5 sm:px-6 sm:pt-9 lg:px-8 ${
-          tab === "periodic" ? "max-w-[1380px]" : "max-w-6xl"
+          tab === "periodic"
+            ? "max-w-[1380px]"
+            : tab === "chains"
+              ? "max-w-[1240px]"
+              : "max-w-6xl"
         }`}
       >
         {/* ====================================================
@@ -282,90 +273,9 @@ export function ChemToolsClient() {
         ) : null}
 
         {/* ====================================================
-            TOOL 2: INTERACTIVE REACTION CHAINS
+            TOOL 2: INTERACTIVE REACTION GRAPH MINDMAP & PATHFINDER
             ==================================================== */}
-        {tab === "chains" ? (
-          <section className="space-y-4 sm:space-y-6">
-            <div className="no-scrollbar -mx-4 flex flex-nowrap gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
-              {REACTION_CHAINS.map((chain) => {
-                const active = chain.id === activeChain.id;
-                return (
-                  <button
-                    key={chain.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveChainId(chain.id);
-                      setActiveStepIdx(0);
-                    }}
-                    className={`shrink-0 cursor-pointer rounded-2xl border px-3.5 py-2.5 text-left transition-colors sm:px-4 sm:py-3 ${
-                      active
-                        ? "border-[#BE4B66] bg-[#FCEEF2]/80 text-[#3B232B]"
-                        : "border-[rgba(190,75,102,0.18)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FDF6F8]"
-                    }`}
-                  >
-                    <p className="text-[11px] font-bold text-[#A63A54] sm:text-[11.5px]">
-                      {chain.gradeLabel}
-                    </p>
-                    <p className="mt-0.5 whitespace-nowrap text-[13.5px] font-bold sm:text-[14.5px]">
-                      {chain.nodes.join(" → ")}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="editorial-card rounded-[20px] bg-[#FFFDFB] p-4.5 sm:rounded-[24px] sm:p-8">
-              <h2 className="font-serif text-[20px] leading-snug font-bold text-[#3B232B] sm:text-[23px]">
-                {activeChain.title}
-              </h2>
-              <p className="mt-1 text-[13.5px] font-medium text-[#593D46] sm:text-[14.5px]">
-                {activeChain.subtitle} — chạm vào từng mũi tên bên dưới để xem phương trình &amp; bẫy hay ra thi.
-              </p>
-
-              {/* Visual Chain Flow */}
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-3 sm:mt-6 sm:gap-2 sm:p-4">
-                {activeChain.nodes.map((node, idx) => (
-                  <div key={node} className="flex items-center gap-1.5 sm:gap-2">
-                    <span className="rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] px-2.5 py-1.5 font-sans text-[13px] font-bold text-[#3B232B] shadow-2xs sm:px-3.5 sm:py-2 sm:text-[14.5px]">
-                      {node}
-                    </span>
-                    {idx < activeChain.steps.length ? (
-                      <button
-                        type="button"
-                        onClick={() => setActiveStepIdx(idx)}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold transition-colors sm:px-3 sm:py-1.5 sm:text-[12.5px] ${
-                          activeStepIdx === idx
-                            ? "bg-[#BE4B66] text-[#FFFDFB]"
-                            : "bg-[#FCEEF2] text-[#A63A54] hover:bg-[#BE4B66] hover:text-[#FFFDFB]"
-                        }`}
-                      >
-                        <span>({idx + 1})</span>
-                        <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-
-              {/* Active Step Detail Card */}
-              <div className="mt-4 rounded-2xl border border-[rgba(190,75,102,0.2)] bg-gradient-to-br from-[#FDF2F5]/75 via-[#FFFDFB] to-[#FAF3E3]/55 p-4 sm:mt-6 sm:p-6">
-                <span className="inline-block rounded-full bg-[#BE4B66] px-3 py-0.5 text-[11.5px] font-bold text-[#FFFDFB] sm:text-[12px]">
-                  Phản ứng ({activeStepIdx + 1}): {activeStep.from} → {activeStep.to}
-                </span>
-                <p className="mt-2.5 text-[13.5px] font-bold text-[#7C5725] sm:mt-3 sm:text-[14px]">
-                  Điều kiện / Tác nhân: {activeStep.reagent}
-                </p>
-                <p className="mt-2 overflow-x-auto rounded-xl border border-[rgba(190,75,102,0.15)] bg-[#FFFDFB] px-3.5 py-2.5 font-mono text-[13.5px] font-bold break-words text-[#3B232B] sm:px-4 sm:py-3 sm:text-[15.5px]">
-                  {activeStep.equation}
-                </p>
-                <p className="mt-3 text-[13.5px] leading-relaxed font-medium text-[#593D46] sm:text-[14.5px]">
-                  <strong className="text-[#A63A54]">Lưu ý của Cô Thảo:</strong>{" "}
-                  {activeStep.trapNote}
-                </p>
-              </div>
-            </div>
-          </section>
-        ) : null}
+        {tab === "chains" ? <ReactionGraphBoard /> : null}
 
         {/* ====================================================
             TOOL 3: FULL 118-ELEMENT PERIODIC TABLE + MOLAR MASS CALC
