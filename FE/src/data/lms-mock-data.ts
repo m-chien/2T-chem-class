@@ -1,12 +1,14 @@
 export interface DemoStudentSession {
   id: string;
   username: string;
+  email?: string;
   fullName: string;
   phone: string;
-  role: "STUDENT" | "ADMIN";
+  role: "STUDENT" | "ADMIN" | "TEACHER_ASSISTANT";
   gradeLabel: string;
   enrolledCourseSlugs: string[];
   deviceLabel: string;
+  unreadNotifications?: number;
 }
 
 export interface LmsLesson {
@@ -56,8 +58,12 @@ export interface AdminDeviceRecord {
 export interface AdminStudentRecord {
   id: string;
   username: string;
+  email?: string;
   fullName: string;
   phone: string;
+  schoolName?: string;
+  parentName?: string;
+  parentPhone?: string;
   gradeLabel: string;
   isActive: boolean;
   maxDevices: number;

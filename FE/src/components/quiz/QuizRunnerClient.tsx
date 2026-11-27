@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { ChemText } from "@/components/quiz/ChemText";
 import {
   FALLBACK_QUIZZES,
   type FallbackQuizFull,
@@ -488,7 +489,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
                           </span>
-                          {q.prompt}
+                          <ChemText text={q.prompt} />
                         </p>
                         {rev ? (
                           <span
@@ -544,7 +545,9 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[12.5px] font-bold">
                                 {opt.key}
                               </span>
-                              <span className="leading-snug">{opt.text}</span>
+                              <span className="leading-snug">
+                                <ChemText text={opt.text} />
+                              </span>
                             </button>
                           );
                         })}
@@ -555,7 +558,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <strong className="text-[#7C5725]">
                             Giải thích của Cô Thảo:
                           </strong>{" "}
-                          {rev.explanation}
+                          <ChemText text={rev.explanation} />
                         </div>
                       ) : null}
                     </article>
@@ -591,7 +594,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
                           </span>
-                          {q.prompt}
+                          <ChemText text={q.prompt} />
                         </p>
                         {rev ? (
                           <span className="shrink-0 rounded-full bg-[#FAF3E3] px-3 py-0.5 text-[12px] font-bold text-[#7C5725]">
@@ -616,7 +619,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                                 <strong className="mr-1.5 text-[#A63A54]">
                                   {opt.key})
                                 </strong>
-                                {opt.text}
+                                <ChemText text={opt.text} />
                               </p>
 
                               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
@@ -689,7 +692,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <strong className="text-[#7C5725]">
                             Giải thích của Cô Thảo:
                           </strong>{" "}
-                          {rev.explanation}
+                          <ChemText text={rev.explanation} />
                         </div>
                       ) : null}
                     </article>
@@ -727,7 +730,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <span className="mr-1.5 text-[#BE4B66]">
                             Câu {idx + 1}.
                           </span>
-                          {q.prompt}
+                          <ChemText text={q.prompt} />
                         </p>
                         {rev ? (
                           <span
@@ -765,7 +768,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           <strong className="text-[#7C5725]">
                             Hướng dẫn giải của Cô Thảo:
                           </strong>{" "}
-                          {rev.explanation}
+                          <ChemText text={rev.explanation} />
                         </div>
                       ) : null}
                     </article>

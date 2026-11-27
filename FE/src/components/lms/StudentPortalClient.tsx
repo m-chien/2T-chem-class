@@ -17,7 +17,10 @@ import {
   Lock,
   MessageCircle,
   PlayCircle,
+  QrCode,
   Sparkles,
+  Ticket,
+  UserCircle2,
 } from "lucide-react";
 import {
   DEMO_ACCOUNTS,
@@ -32,6 +35,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import type { VietQrConfig } from "@/lib/vietqr";
 import { PortalHeader } from "@/components/lms/PortalHeader";
 import { VietQrCard } from "@/components/lms/VietQrCard";
+import { CourseCheckoutModal } from "@/components/lms/CourseCheckoutModal";
 
 const DEFAULT_COMPLETED_LESSONS = [
   "ls-12-1-1",
@@ -145,6 +149,18 @@ export function StudentPortalClient() {
   const [quizHistory, setQuizHistory] = useState<QuizHistoryEntry[]>([]);
   const [parentReports, setParentReports] = useState<ParentReportBrief[]>([]);
   const [isLiveMode, setIsLiveMode] = useState(false);
+  const [checkoutCourse, setCheckoutCourse] = useState<{
+    id: string;
+    title: string;
+    slug: string;
+  } | null>(null);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucherMsg, setVoucherMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -237,7 +253,34 @@ export function StudentPortalClient() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, refreshTick]);
+
+  async function handleQuickRedeemVoucher(e: React.FormEvent) {
+    e.preventDefault();
+    if (!voucherInput.trim() || redeemingVoucher) return;
+    setRedeemingVoucher(true);
+    setVoucherMsg(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; message: string }>(
+        "/api/payments/redeem-voucher",
+        {
+          method: "POST",
+          body: JSON.stringify({ code: voucherInput.trim() }),
+        },
+      );
+      setVoucherInput("");
+      setVoucherMsg({ ok: true, text: res.message });
+      setRefreshTick((t) => t + 1);
+    } catch (err) {
+      setVoucherMsg({
+        ok: false,
+        text:
+          err instanceof Error ? err.message : "Mã kích hoạt chưa hợp lệ.",
+      });
+    } finally {
+      setRedeemingVoucher(false);
+    }
+  }
 
   const { enrolledCourses, lockedCourses } = useMemo<{
     enrolledCourses: PortalCourseWithExpiry[];
@@ -317,6 +360,13 @@ export function StudentPortalClient() {
             >
               <FlaskConical className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
               <span>Flashcard &amp; Tính M</span>
+            </Link>
+            <Link
+              href="/ho-so"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3.5 py-2 text-[13.5px] font-bold text-[#3B232B] transition-colors hover:bg-[#FDF2F5] sm:px-4 sm:py-2.5 sm:text-[14px]"
+            >
+              <UserCircle2 className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
+              <span>Hồ sơ cá nhân</span>
             </Link>
             <Link
               href="/tai-lieu"
@@ -604,21 +654,86 @@ export function StudentPortalClient() {
                     </div>
                   </div>
 
-                  <a
-                    href={MAGIC_STATIONS.direct.zalo}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.24)] bg-[#FCEEF2]/80 px-4 py-2 text-[13.5px] font-bold text-[#A63A54] transition-colors hover:bg-[#BE4B66] hover:text-[#FFFDFB]"
-                  >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>Nhắn Zalo Cô mở khóa</span>
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCheckoutCourse({
+                          id: course.id,
+                          title: course.title,
+                          slug: course.slug,
+                        })
+                      }
+                      className="btn-shimmer inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2 text-[13px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:text-[13.5px]"
+                    >
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      <span>Mở khóa VietQR</span>
+                    </button>
+                    <a
+                      href={MAGIC_STATIONS.direct.zalo}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.24)] bg-[#FCEEF2]/80 px-3.5 py-2 text-[13px] font-bold text-[#A63A54] transition-colors hover:bg-[#FCEEF2] sm:text-[13.5px]"
+                    >
+                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                      <span>Hỏi Cô Zalo</span>
+                    </a>
+                  </div>
                 </div>
               ))}
             </div>
           </section>
         ) : null}
+
+        {/* Quick Activation Voucher Card */}
+        <section className="mt-8">
+          <form
+            onSubmit={handleQuickRedeemVoucher}
+            className="editorial-card flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#FAF3E3]/70 via-[#FFFDFB] to-[#FDF2F5]/60 p-5 sm:flex-row sm:items-center"
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[15px] font-bold text-[#3B232B]">
+                <Ticket className="h-4.5 w-4.5 text-[#8C6530]" />
+                <span>Có mã kích hoạt khóa học (Voucher) từ Cô Thảo?</span>
+              </p>
+              <p className="mt-0.5 text-[13px] font-medium text-[#593D46]">
+                Nhập mã kích hoạt (dành cho học sinh lớp trực tiếp Đà Nẵng hoặc học bổng) để mở khóa tức thì:
+              </p>
+              {voucherMsg ? (
+                <p
+                  className={`mt-1.5 text-[13px] font-bold ${
+                    voucherMsg.ok ? "text-emerald-700" : "text-[#A63A54]"
+                  }`}
+                >
+                  {voucherMsg.text}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <input
+                type="text"
+                value={voucherInput}
+                onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
+                placeholder="VD: 2TCHEM-A1B2C3"
+                className="w-44 rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FFFDFB] px-3 py-2 font-mono text-[13.5px] font-bold text-[#3B232B] uppercase sm:w-48"
+              />
+              <button
+                type="submit"
+                disabled={redeemingVoucher}
+                className="cursor-pointer rounded-xl bg-[#3B232B] px-4 py-2 text-[13.5px] font-bold text-[#FFFDFB] hover:bg-[#BE4B66] disabled:opacity-60"
+              >
+                {redeemingVoucher ? "..." : "Kích hoạt"}
+              </button>
+            </div>
+          </form>
+        </section>
       </main>
+
+      <CourseCheckoutModal
+        course={checkoutCourse}
+        onClose={() => setCheckoutCourse(null)}
+        onPaidSuccess={() => setRefreshTick((t) => t + 1)}
+      />
     </div>
   );
 }

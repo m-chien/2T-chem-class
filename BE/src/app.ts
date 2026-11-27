@@ -9,6 +9,7 @@ import { publicRouter } from "./routes/public";
 import { studentRouter } from "./routes/student";
 import { adminRouter } from "./routes/admin";
 import { quizRouter } from "./routes/quiz";
+import { paymentsRouter } from "./routes/payments";
 
 export const app = express();
 
@@ -82,6 +83,7 @@ if (process.env.VERCEL !== "1") {
 app.use("/api/auth", authRouter);
 app.use("/api/public", publicRouter);
 app.use("/api/quizzes", quizRouter);
+app.use("/api/payments", paymentsRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/admin", adminRouter);
 

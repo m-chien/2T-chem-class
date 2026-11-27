@@ -11,7 +11,9 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Download,
   FileHeart,
+  FileSpreadsheet,
   FileText,
   ImagePlus,
   Inbox,
@@ -22,6 +24,8 @@ import {
   RotateCcw,
   Save,
   Search,
+  ShieldCheck,
+  Ticket,
   Trash2,
   Upload,
   UserPlus,
@@ -34,6 +38,7 @@ import {
   INITIAL_ADMIN_STUDENTS,
   LMS_COURSES,
   type AdminStudentRecord,
+  type DemoStudentSession,
   type LmsCourse,
 } from "@/data/lms-mock-data";
 import {
@@ -58,6 +63,14 @@ import {
   type StudentEnrollmentExpiry,
   type StudentParentReportSummary,
 } from "@/components/lms/AdminExtraTabs";
+import {
+  AdminBulkImportStudentsModal,
+  AdminFinanceVoucherTab,
+  AdminStaffTab,
+  type AdminPaymentOrderItem,
+  type AdminStaffMember,
+  type AdminVoucherItem,
+} from "@/components/lms/AdminScaleTabs";
 
 type AdminTab =
   | "students"
@@ -65,10 +78,13 @@ type AdminTab =
   | "leads"
   | "questions"
   | "quizzes"
+  | "finance"
+  | "staff"
   | "media"
   | "exams";
 
 interface EnrichedAdminStudent extends AdminStudentRecord {
+  email?: string;
   enrollments?: StudentEnrollmentExpiry[];
   parentReports?: StudentParentReportSummary[];
 }
@@ -85,6 +101,7 @@ interface ApiAdminDevice {
 interface ApiAdminStudent {
   id: string;
   username: string;
+  email?: string | null;
   fullName: string;
   phone?: string;
   gradeLabel?: string;
@@ -159,6 +176,7 @@ function mapApiStudent(s: ApiAdminStudent): EnrichedAdminStudent {
   return {
     id: s.id,
     username: s.username,
+    email: s.email || "",
     fullName: s.fullName,
     phone: s.phone || "",
     gradeLabel: s.gradeLabel || "Học viên 2T Chem",
@@ -261,6 +279,10 @@ export function AdminDashboardClient() {
   const [activeTab, setActiveTab] = useState<AdminTab>("students");
   const [backendConnected, setBackendConnected] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [staffSession, setStaffSession] = useState<DemoStudentSession>(
+    DEMO_ACCOUNTS.cothao_admin.session,
+  );
+  const isMainAdmin = staffSession.role === "ADMIN";
 
   const [students, setStudents] = useState<EnrichedAdminStudent[]>(
     INITIAL_ADMIN_STUDENTS,
@@ -270,10 +292,19 @@ export function AdminDashboardClient() {
   const [leads, setLeads] = useState<AdminLeadItem[]>([]);
   const [questions, setQuestions] = useState<AdminLessonQuestionItem[]>([]);
   const [quizzes, setQuizzes] = useState<AdminQuizItem[]>([]);
+  const [orders, setOrders] = useState<AdminPaymentOrderItem[]>([]);
+  const [vouchers, setVouchers] = useState<AdminVoucherItem[]>([]);
+  const [webhookConfigured, setWebhookConfigured] = useState(false);
+  const [staffMembers, setStaffMembers] = useState<AdminStaffMember[]>([]);
 
-  // Student Modals (Parent Report & Tuition Expiry)
+  // Student Modals (Parent Report, Tuition Expiry, Bulk Import)
   const [reportStudentId, setReportStudentId] = useState<string | null>(null);
   const [tuitionStudentId, setTuitionStudentId] = useState<string | null>(null);
+  const [bulkImportStudentsOpen, setBulkImportStudentsOpen] = useState(false);
+  const [studentFilter, setStudentFilter] = useState<
+    "all" | "expiring" | "expired" | "locked"
+  >("all");
+  const [studentPage, setStudentPage] = useState(1);
 
   // Dynamic Yearly Site Config & Posters (Thay ảnh & năm học K11 -> K12 mỗi năm!)
   const [siteConfig, setSiteConfig] = useState<SiteMediaConfig>({
@@ -372,25 +403,51 @@ export function AdminDashboardClient() {
     window.setTimeout(() => setToastMsg(null), 3500);
   }
 
-  // Hydrate from real BE if connected & authenticated as ADMIN
+  async function reloadStudents() {
+    try {
+      const studentsRes = await apiFetch<{ students: ApiAdminStudent[] }>(
+        "/api/admin/students?limit=500",
+      );
+      if (Array.isArray(studentsRes.students)) {
+        setStudents(studentsRes.students.map(mapApiStudent));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Hydrate from real BE if connected & authenticated as ADMIN or TEACHER_ASSISTANT
   useEffect(() => {
     let active = true;
     async function hydrateFromBackend() {
       try {
+        const meRes = await apiFetch<{ user: DemoStudentSession }>(
+          "/api/auth/me",
+        );
+        if (!active) return;
+        const userRole = meRes.user?.role;
+        if (userRole !== "ADMIN" && userRole !== "TEACHER_ASSISTANT") {
+          router.replace("/login?reason=admin_required");
+          return;
+        }
+        setStaffSession(meRes.user);
+        const adminOnly = userRole === "ADMIN";
+
         const [
           studentsRes,
-          mediaRes,
           coursesRes,
           examsRes,
           leadsRes,
           questionsRes,
           quizzesRes,
+          mediaRes,
+          ordersRes,
+          vouchersRes,
+          staffRes,
         ] = await Promise.all([
-          apiFetch<{ students: ApiAdminStudent[] }>("/api/admin/students"),
-          apiFetch<{
-            siteConfig: SiteMediaConfig;
-            posters: AdminPosterItem[];
-          }>("/api/admin/site-media"),
+          apiFetch<{ students: ApiAdminStudent[] }>(
+            "/api/admin/students?limit=500",
+          ),
           apiFetch<{ courses: ApiAdminCourse[] }>("/api/admin/courses"),
           apiFetch<{ exams: ApiAdminExam[] }>("/api/admin/exams"),
           apiFetch<{ leads: AdminLeadItem[] }>("/api/admin/leads"),
@@ -398,6 +455,24 @@ export function AdminDashboardClient() {
             "/api/admin/questions",
           ),
           apiFetch<{ quizzes: AdminQuizItem[] }>("/api/admin/quizzes"),
+          adminOnly
+            ? apiFetch<{
+                siteConfig: SiteMediaConfig;
+                posters: AdminPosterItem[];
+              }>("/api/admin/site-media")
+            : Promise.resolve(null),
+          adminOnly
+            ? apiFetch<{
+                orders: AdminPaymentOrderItem[];
+                webhookConfigured: boolean;
+              }>("/api/admin/orders")
+            : Promise.resolve(null),
+          adminOnly
+            ? apiFetch<{ vouchers: AdminVoucherItem[] }>("/api/admin/vouchers")
+            : Promise.resolve(null),
+          adminOnly
+            ? apiFetch<{ staff: AdminStaffMember[] }>("/api/admin/staff")
+            : Promise.resolve(null),
         ]);
         if (!active) return;
 
@@ -407,12 +482,22 @@ export function AdminDashboardClient() {
           setStudents(studentsRes.students.map(mapApiStudent));
         }
 
-        const liveYear = mediaRes.siteConfig?.academicYear || "2026 – 2027";
-        if (mediaRes.siteConfig) {
+        const liveYear = mediaRes?.siteConfig?.academicYear || "2026 – 2027";
+        if (mediaRes?.siteConfig) {
           setSiteConfig((prev) => ({ ...prev, ...mediaRes.siteConfig }));
         }
-        if (Array.isArray(mediaRes.posters)) {
+        if (mediaRes && Array.isArray(mediaRes.posters)) {
           setPosters(mediaRes.posters);
+        }
+        if (ordersRes) {
+          if (Array.isArray(ordersRes.orders)) setOrders(ordersRes.orders);
+          setWebhookConfigured(Boolean(ordersRes.webhookConfigured));
+        }
+        if (vouchersRes && Array.isArray(vouchersRes.vouchers)) {
+          setVouchers(vouchersRes.vouchers);
+        }
+        if (staffRes && Array.isArray(staffRes.staff)) {
+          setStaffMembers(staffRes.staff);
         }
 
         if (Array.isArray(coursesRes.courses) && coursesRes.courses.length > 0) {
@@ -444,7 +529,7 @@ export function AdminDashboardClient() {
         setCheckingAuth(false);
       } catch (err) {
         if (!active) return;
-        // Nếu BE đang chạy và trả 401/403 -> BẮT BUỘC đăng nhập tài khoản Admin, KHÔNG hiển thị mock data gây nhầm!
+        // Nếu BE đang chạy và trả 401/403 -> BẮT BUỘC đăng nhập tài khoản Admin/Trợ giảng
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           router.replace("/login?reason=admin_required");
           return;
@@ -1065,15 +1150,52 @@ export function AdminDashboardClient() {
     showToast(`Đã xóa đề "${exam.title}" khỏi kho tài liệu.`);
   }
 
+  const nowMs = Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+  const isStudentExpiring = (s: EnrichedAdminStudent) =>
+    (s.enrollments || []).some((en) => {
+      if (!en.expiresAt) return false;
+      const diff = new Date(en.expiresAt).getTime() - nowMs;
+      return diff > 0 && diff <= sevenDaysMs;
+    });
+
+  const isStudentExpired = (s: EnrichedAdminStudent) =>
+    (s.enrollments || []).some((en) => {
+      if (!en.expiresAt) return false;
+      return new Date(en.expiresAt).getTime() < nowMs;
+    });
+
   const filteredStudents = students.filter((s) => {
+    if (studentFilter === "locked" && s.isActive) return false;
+    if (studentFilter === "expiring" && !isStudentExpiring(s)) return false;
+    if (studentFilter === "expired" && !isStudentExpired(s)) return false;
+
     const q = studentQuery.trim().toLowerCase();
     if (!q) return true;
     return (
       s.fullName.toLowerCase().includes(q) ||
       s.username.toLowerCase().includes(q) ||
-      s.phone.toLowerCase().includes(q)
+      s.phone.toLowerCase().includes(q) ||
+      (s.email || "").toLowerCase().includes(q)
     );
   });
+
+  const STUDENTS_PER_PAGE = 15;
+  const totalStudentPages = Math.max(
+    1,
+    Math.ceil(filteredStudents.length / STUDENTS_PER_PAGE),
+  );
+  const safeStudentPage = Math.min(studentPage, totalStudentPages);
+  const paginatedStudents = filteredStudents.slice(
+    (safeStudentPage - 1) * STUDENTS_PER_PAGE,
+    safeStudentPage * STUDENTS_PER_PAGE,
+  );
+
+  const expiringCount = students.filter(isStudentExpiring).length;
+  const expiredCount = students.filter(isStudentExpired).length;
+  const lockedCount = students.filter((s) => !s.isActive).length;
+  const pendingOrdersCount = orders.filter((o) => o.status === "PENDING").length;
 
   const totalDevices = students.reduce((acc, s) => acc + s.devices.length, 0);
   const totalLessons = courses.reduce(
@@ -1102,7 +1224,7 @@ export function AdminDashboardClient() {
         {
           id: "students",
           label: "Học sinh & Học phí",
-          subtitle: "Tài khoản, quyền khóa học, hạn học phí, Reset thiết bị & Phiếu PH",
+          subtitle: "Tài khoản, phân trang, nhập/xuất Excel, hạn học phí & Reset thiết bị",
           icon: Users,
           badge: students.length,
         },
@@ -1137,7 +1259,7 @@ export function AdminDashboardClient() {
         {
           id: "quizzes",
           label: "Luyện đề 3 phần",
-          subtitle: "Tạo đề thi online chuẩn Bộ GD (Trắc nghiệm, Đúng/Sai, Trả lời ngắn)",
+          subtitle: "Soạn & nhập nhanh từ Word đề thi chuẩn Bộ GD kèm công thức Hóa học",
           icon: ClipboardCheck,
           badge: quizzes.length,
         },
@@ -1150,17 +1272,37 @@ export function AdminDashboardClient() {
         },
       ],
     },
-    {
-      groupTitle: "Cấu hình Website",
-      items: [
-        {
-          id: "media",
-          label: "Năm học, Ảnh & VietQR",
-          subtitle: "Đổi năm học, thay ảnh Cô Thảo, Banner, Poster & STK VietQR",
-          icon: ImagePlus,
-        },
-      ],
-    },
+    ...(isMainAdmin
+      ? [
+          {
+            groupTitle: "Tài chính & Hệ thống (Admin)",
+            items: [
+              {
+                id: "finance" as AdminTab,
+                label: "Đơn VietQR & Voucher",
+                subtitle: "Tự động duyệt SePay Webhook, xác nhận CK & tạo mã lớp offline",
+                icon: Ticket,
+                badge:
+                  pendingOrdersCount > 0 ? pendingOrdersCount : orders.length,
+                alert: pendingOrdersCount > 0,
+              },
+              {
+                id: "staff" as AdminTab,
+                label: "Đội ngũ Trợ giảng",
+                subtitle: "Cấp tài khoản Trợ giảng (T.A) hỗ trợ dạy học mà không lộ STK/tài chính",
+                icon: ShieldCheck,
+                badge: staffMembers.length,
+              },
+              {
+                id: "media" as AdminTab,
+                label: "Năm học, Ảnh & VietQR",
+                subtitle: "Đổi năm học, thay ảnh Cô Thảo, Banner, Poster & STK VietQR",
+                icon: ImagePlus,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const allNavItems = sidebarGroups.flatMap((g) => g.items);
@@ -1170,9 +1312,9 @@ export function AdminDashboardClient() {
   if (checkingAuth) {
     return (
       <div className="min-h-screen bg-[#FCF9F7] font-sans">
-        <PortalHeader session={DEMO_ACCOUNTS.cothao_admin.session} />
+        <PortalHeader session={staffSession} />
         <div className="flex min-h-[60vh] items-center justify-center text-[15px] font-semibold text-[#593D46]">
-          Đang xác thực quyền Quản trị Cô Thảo...
+          Đang xác thực quyền Quản trị 2T Chem Class...
         </div>
       </div>
     );
@@ -1180,7 +1322,7 @@ export function AdminDashboardClient() {
 
   return (
     <div className="min-h-screen bg-[#FCF9F7] font-sans">
-      <PortalHeader session={DEMO_ACCOUNTS.cothao_admin.session} />
+      <PortalHeader session={staffSession} />
 
       {/* Mobile / Tablet Compact Horizontal Taskbar (< lg) */}
       <div className="sticky top-[58px] z-30 border-b border-[rgba(190,75,102,0.14)] bg-[#FFFDFB]/96 px-3.5 py-2 backdrop-blur-md sm:top-[64px] sm:px-4 sm:py-2.5 lg:hidden">
@@ -1476,22 +1618,84 @@ export function AdminDashboardClient() {
             ==================================================== */}
         {activeTab === "students" ? (
           <section className="mt-6 space-y-5">
-            <div className="relative max-w-md">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A63A54]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={studentQuery}
-                onChange={(e) => setStudentQuery(e.target.value)}
-                placeholder="Tìm theo tên, username hoặc số điện thoại..."
-                className="w-full rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] py-2.5 pr-4 pl-10 text-[14.5px] font-medium text-[#3B232B] placeholder:text-[#7A5C66]"
-              />
+            <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
+              <div className="relative w-full max-w-md">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A63A54]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={studentQuery}
+                  onChange={(e) => {
+                    setStudentQuery(e.target.value);
+                    setStudentPage(1);
+                  }}
+                  placeholder="Tìm theo tên, username, email hoặc SĐT..."
+                  className="w-full rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] py-2.5 pr-4 pl-10 text-[14.5px] font-medium text-[#3B232B] placeholder:text-[#7A5C66]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkImportStudentsOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[13px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                >
+                  <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                  <span>Nhập hàng loạt (Excel)</span>
+                </button>
+                <a
+                  href="/api/admin/students/export-csv"
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.25)] bg-[#FFFDFB] px-3.5 py-2 text-[13px] font-bold text-[#3B232B] hover:bg-[#FCEEF2]"
+                >
+                  <Download className="h-4 w-4 text-[#BE4B66]" aria-hidden="true" />
+                  <span>Xuất Excel (.csv)</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: "all", label: `Tất cả (${students.length})` },
+                  {
+                    id: "expiring",
+                    label: `Sắp hết hạn ≤7 ngày (${expiringCount})`,
+                  },
+                  { id: "expired", label: `Đã hết hạn (${expiredCount})` },
+                  { id: "locked", label: `Đang tạm khóa (${lockedCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setStudentFilter(f.id);
+                    setStudentPage(1);
+                  }}
+                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition-colors ${
+                    studentFilter === f.id
+                      ? "bg-[#3B232B] text-[#FFFDFB]"
+                      : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
 
             <div className="space-y-4">
-              {filteredStudents.map((student) => (
+              {paginatedStudents.length === 0 ? (
+                <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-10 text-center">
+                  <p className="text-[15.5px] font-bold text-[#3B232B]">
+                    Không tìm thấy học sinh nào khớp bộ lọc hiện tại.
+                  </p>
+                </div>
+              ) : null}
+              {paginatedStudents.map((student) => (
                 <article
                   key={student.id}
                   className="editorial-card rounded-2xl bg-[#FFFDFB] p-5 sm:p-6"
@@ -1652,6 +1856,46 @@ export function AdminDashboardClient() {
                 </article>
               ))}
             </div>
+
+            {totalStudentPages > 1 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FFFDFB] px-5 py-3 text-[13.5px] font-semibold text-[#593D46]">
+                <span>
+                  Hiển thị {(safeStudentPage - 1) * STUDENTS_PER_PAGE + 1}–
+                  {Math.min(
+                    safeStudentPage * STUDENTS_PER_PAGE,
+                    filteredStudents.length,
+                  )}{" "}
+                  trong tổng số{" "}
+                  <strong className="text-[#3B232B]">
+                    {filteredStudents.length}
+                  </strong>{" "}
+                  học sinh
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeStudentPage <= 1}
+                    onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                    className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-3.5 py-1.5 font-bold text-[#3B232B] hover:bg-[#FCEEF2] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    ← Trang trước
+                  </button>
+                  <span className="px-2 font-bold text-[#A63A54]">
+                    {safeStudentPage} / {totalStudentPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeStudentPage >= totalStudentPages}
+                    onClick={() =>
+                      setStudentPage((p) => Math.min(totalStudentPages, p + 1))
+                    }
+                    className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-3.5 py-1.5 font-bold text-[#3B232B] hover:bg-[#FCEEF2] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Trang sau →
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
@@ -2721,8 +2965,39 @@ export function AdminDashboardClient() {
             showToast={showToast}
           />
         ) : null}
+
+        {activeTab === "finance" && isMainAdmin ? (
+          <AdminFinanceVoucherTab
+            courses={courses}
+            orders={orders}
+            vouchers={vouchers}
+            webhookConfigured={webhookConfigured}
+            backendConnected={backendConnected}
+            onChangeOrders={setOrders}
+            onChangeVouchers={setVouchers}
+            showToast={showToast}
+          />
+        ) : null}
+
+        {activeTab === "staff" && isMainAdmin ? (
+          <AdminStaffTab
+            staff={staffMembers}
+            backendConnected={backendConnected}
+            onChangeStaff={setStaffMembers}
+            showToast={showToast}
+          />
+        ) : null}
         </main>
       </div>
+
+      <AdminBulkImportStudentsModal
+        open={bulkImportStudentsOpen}
+        courses={courses}
+        backendConnected={backendConnected}
+        onClose={() => setBulkImportStudentsOpen(false)}
+        onImported={() => void reloadStudents()}
+        showToast={showToast}
+      />
 
       <AdminParentReportModal
         student={

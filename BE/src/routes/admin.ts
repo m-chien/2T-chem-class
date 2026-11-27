@@ -10,13 +10,16 @@ import {
   QuizPart,
 } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { requireAdmin } from "../lib/auth";
+import { requireAdminRoleOnly, requireStaff } from "../lib/auth";
 import { persistUploadedFile, uploadMiddleware } from "../lib/upload";
+import { adminScaleRouter } from "./adminScale";
 
 export const adminRouter = Router();
 
-// Tất cả route /api/admin/* chỉ dành cho Admin (Cô Thảo)
-adminRouter.use(requireAdmin);
+// Cho phép ADMIN (Cô Thảo) và TEACHER_ASSISTANT (Trợ giảng) vào khu quản trị;
+// Các route nhạy cảm (ngân hàng, cấu hình web, tài chính, phân quyền) khóa riêng bằng requireAdminRoleOnly!
+adminRouter.use(requireStaff);
+adminRouter.use(adminScaleRouter);
 
 /* =========================================================
    1. UPLOAD ẢNH POSTER / AVATAR / BANNER / FILE PDF
@@ -88,7 +91,7 @@ const siteConfigSchema = z.object({
   tuitionNote: z.string().trim().optional(),
 });
 
-adminRouter.patch("/site-config", async (req, res) => {
+adminRouter.patch("/site-config", requireAdminRoleOnly, async (req, res) => {
   try {
     const parsed = siteConfigSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -120,7 +123,7 @@ const posterSchema = z.object({
   sortOrder: z.number().int().default(0),
 });
 
-adminRouter.post("/posters", async (req, res) => {
+adminRouter.post("/posters", requireAdminRoleOnly, async (req, res) => {
   try {
     const parsed = posterSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -136,7 +139,7 @@ adminRouter.post("/posters", async (req, res) => {
   }
 });
 
-adminRouter.patch("/posters/:id", async (req, res) => {
+adminRouter.patch("/posters/:id", requireAdminRoleOnly, async (req, res) => {
   try {
     const parsed = posterSchema.partial().safeParse(req.body);
     if (!parsed.success) {
@@ -145,7 +148,7 @@ adminRouter.patch("/posters/:id", async (req, res) => {
     }
 
     const poster = await prisma.mediaPoster.update({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       data: parsed.data,
     });
     res.json({ poster });
@@ -155,9 +158,9 @@ adminRouter.patch("/posters/:id", async (req, res) => {
   }
 });
 
-adminRouter.delete("/posters/:id", async (req, res) => {
+adminRouter.delete("/posters/:id", requireAdminRoleOnly, async (req, res) => {
   try {
-    await prisma.mediaPoster.delete({ where: { id: req.params.id } });
+    await prisma.mediaPoster.delete({ where: { id: String(req.params.id) } });
     res.json({ ok: true });
   } catch (err) {
     console.error("DELETE /admin/posters/:id error:", err);
@@ -168,37 +171,75 @@ adminRouter.delete("/posters/:id", async (req, res) => {
 /* =========================================================
    3. QUẢN LÝ HỌC SINH, CẤP QUYỀN KHÓA HỌC & RESET THIẾT BỊ
    ========================================================= */
-adminRouter.get("/students", async (_req, res) => {
+adminRouter.get("/students", async (req, res) => {
   try {
-    const students = await prisma.user.findMany({
-      where: { role: "STUDENT" },
-      orderBy: { createdAt: "desc" },
-      include: {
-        devices: { orderBy: { lastActiveAt: "desc" } },
-        enrollments: {
-          include: {
-            course: { select: { id: true, slug: true, title: true } },
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+    const q = String(req.query.q || "").trim();
+    const filter = String(req.query.filter || "all").toLowerCase();
+
+    const where: Record<string, unknown> = { role: "STUDENT" };
+    if (q) {
+      where.OR = [
+        { fullName: { contains: q, mode: "insensitive" } },
+        { username: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+      ];
+    }
+    if (filter === "active") where.isActive = true;
+    if (filter === "locked") where.isActive = false;
+
+    const now = new Date();
+    const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    if (filter === "expiring") {
+      where.enrollments = {
+        some: { expiresAt: { gt: now, lte: sevenDaysLater } },
+      };
+    } else if (filter === "expired") {
+      where.enrollments = {
+        some: { expiresAt: { lte: now } },
+      };
+    }
+
+    const [total, students] = await Promise.all([
+      prisma.user.count({ where }),
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          devices: { orderBy: { lastActiveAt: "desc" } },
+          enrollments: {
+            include: {
+              course: { select: { id: true, slug: true, title: true } },
+            },
+          },
+          parentReports: {
+            orderBy: { createdAt: "desc" },
+            take: 5,
+            select: {
+              id: true,
+              shareToken: true,
+              monthLabel: true,
+              createdAt: true,
+            },
           },
         },
-        parentReports: {
-          orderBy: { createdAt: "desc" },
-          take: 5,
-          select: {
-            id: true,
-            shareToken: true,
-            monthLabel: true,
-            createdAt: true,
-          },
-        },
-      },
-    });
+      }),
+    ]);
 
     res.json({
       students: students.map((s) => ({
         id: s.id,
         username: s.username,
+        email: s.email || "",
         fullName: s.fullName,
         phone: s.phone || "",
+        schoolName: s.schoolName || "",
+        parentName: s.parentName || "",
+        parentPhone: s.parentPhone || "",
         grade: s.grade,
         gradeLabel: s.gradeLabel || "",
         isActive: s.isActive,
@@ -217,6 +258,12 @@ adminRouter.get("/students", async (_req, res) => {
         parentReports: s.parentReports,
         devices: s.devices,
       })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     });
   } catch (err) {
     console.error("GET /admin/students error:", err);
@@ -745,9 +792,9 @@ adminRouter.post("/courses", async (req, res) => {
   }
 });
 
-adminRouter.delete("/courses/:id", async (req, res) => {
+adminRouter.delete("/courses/:id", requireAdminRoleOnly, async (req, res) => {
   try {
-    await prisma.course.delete({ where: { id: req.params.id } });
+    await prisma.course.delete({ where: { id: String(req.params.id) } });
     res.json({ ok: true });
   } catch (err) {
     console.error("DELETE /admin/courses/:id error:", err);
@@ -1106,6 +1153,19 @@ adminRouter.patch("/questions/:id/reply", async (req, res) => {
         },
       },
     });
+    // Bắn thông báo ngay vào chuông của học sinh khi Cô / Trợ giảng giải đáp!
+    await prisma.studentNotification
+      .create({
+        data: {
+          userId: question.user.id,
+          type: "QA_REPLY",
+          title: `${question.repliedBy || "Cô Thảo"} đã trả lời câu hỏi của em`,
+          message: `Bài "${question.lesson.title}": ${parsed.data.teacherReply.slice(0, 140)}`,
+          linkUrl: `/hoc-tap/${question.lesson.chapter.course.slug}?lesson=${question.lesson.id}`,
+        },
+      })
+      .catch(() => null);
+
     res.json({ question });
   } catch (err) {
     console.error("PATCH /admin/questions/:id/reply error:", err);

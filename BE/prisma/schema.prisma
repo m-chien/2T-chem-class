@@ -17,7 +17,15 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  TEACHER_ASSISTANT
   STUDENT
+}
+
+enum PaymentOrderStatus {
+  PENDING
+  PAID
+  EXPIRED
+  CANCELLED
 }
 
 enum GradeLevel {
@@ -114,9 +122,14 @@ model MediaPoster {
 model User {
   id               String      @id @default(cuid())
   username         String      @unique
+  email            String?     @unique
   passwordHash     String      // Hashed with bcryptjs
   fullName         String      // Hiển thị giao diện & Watermark Video
   phone            String?     // SĐT hiển thị kèm tên trên Watermark Video
+  schoolName       String?     // Trường học
+  parentName       String?     // Họ tên phụ huynh
+  parentPhone      String?     // SĐT phụ huynh
+  targetGoal       String?     // Mục tiêu điểm số (vd: 9+ Hóa THPT)
   grade            GradeLevel?
   gradeLabel       String?     // Vd: "Lớp 12 · 2K9" (dễ cập nhật khi lên lớp!)
   role             UserRole    @default(STUDENT)
@@ -124,21 +137,30 @@ model User {
 
   // Chống share tài khoản:
   // 1) Device Binding: tối đa 2 thiết bị trong bảng UserDevice
-  maxDevices       Int         @default(2)
+  maxDevices            Int       @default(2)
   // 2) Single Session: mỗi lần login sinh sessionId mới -> thiết bị cũ tự bị đăng xuất
-  currentSessionId String?
+  currentSessionId      String?
+  // 3) Học sinh tự reset thiết bị tối đa 1 lần / 30 ngày
+  lastSelfDeviceResetAt DateTime?
+
+  // Quên mật khẩu tự động (OTP 6 số có hạn 15 phút)
+  passwordResetCode      String?
+  passwordResetExpiresAt DateTime?
 
   lastLoginAt      DateTime?
   note             String?     @db.Text
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  devices          UserDevice[]
-  enrollments      Enrollment[]
-  lessonProgress   LessonProgress[]
-  lessonQuestions  LessonQuestion[]
-  quizAttempts     QuizAttempt[]
-  parentReports    ParentReport[]
+  devices            UserDevice[]
+  enrollments        Enrollment[]
+  lessonProgress     LessonProgress[]
+  lessonQuestions    LessonQuestion[]
+  quizAttempts       QuizAttempt[]
+  parentReports      ParentReport[]
+  paymentOrders      PaymentOrder[]
+  notifications      StudentNotification[]
+  voucherRedemptions VoucherRedemption[]
 
   @@index([role, isActive])
   @@index([grade])
@@ -194,6 +216,8 @@ model Course {
 
   chapters       Chapter[]
   enrollments    Enrollment[]
+  paymentOrders  PaymentOrder[]
+  vouchers       ActivationVoucher[]
 
   @@index([grade, isPublished])
   @@index([academicYear, sortOrder])
@@ -444,4 +468,85 @@ model ParentReport {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// ==========================================
+// 9. THANH TOÁN VIETQR TỰ ĐỘNG (SEPAY / CASSO WEBHOOK)
+// ==========================================
+
+model PaymentOrder {
+  id             String             @id @default(cuid())
+  orderCode      String             @unique // Vd: 2TC849201 (dùng làm nội dung CK)
+  userId         String
+  courseId       String
+  amount         Int                // Số tiền VNĐ (vd: 500000)
+  durationDays   Int                @default(30)
+  status         PaymentOrderStatus @default(PENDING)
+  providerRef    String?            @unique // Mã giao dịch SePay chống trùng webhook
+  paidAt         DateTime?
+  confirmedBy    String?            // "SEPAY_WEBHOOK" hoặc username admin
+  rawWebhookJson Json?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+// ==========================================
+// 10. MÃ KÍCH HOẠT KHÓA HỌC (VOUCHER CHO LỚP OFFLINE / TIỀN MẶT)
+// ==========================================
+
+model ActivationVoucher {
+  id           String    @id @default(cuid())
+  code         String    @unique // Vd: 2TCHEM-2K9-8841
+  courseId     String
+  durationDays Int       @default(30)
+  maxUses      Int       @default(1)
+  usedCount    Int       @default(0)
+  expiresAt    DateTime?
+  isActive     Boolean   @default(true)
+  note         String?
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+
+  course      Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  redemptions VoucherRedemption[]
+
+  @@index([courseId, isActive])
+}
+
+model VoucherRedemption {
+  id         String   @id @default(cuid())
+  voucherId  String
+  userId     String
+  redeemedAt DateTime @default(now())
+
+  voucher ActivationVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([voucherId, userId])
+  @@index([userId])
+}
+
+// ==========================================
+// 11. CHUÔNG THÔNG BÁO CHO HỌC SINH
+// ==========================================
+
+model StudentNotification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   @default("SYSTEM") // QA_REPLY | PAYMENT_PAID | VOUCHER_REDEEMED | SYSTEM
+  title     String
+  message   String   @db.Text
+  linkUrl   String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
 }

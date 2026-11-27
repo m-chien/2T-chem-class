@@ -113,7 +113,9 @@ export async function verifySessionToken(
       typeof payload.sub !== "string" ||
       typeof payload.sessionId !== "string" ||
       typeof payload.deviceId !== "string" ||
-      (payload.role !== "ADMIN" && payload.role !== "STUDENT")
+      (payload.role !== "ADMIN" &&
+        payload.role !== "TEACHER_ASSISTANT" &&
+        payload.role !== "STUDENT")
     ) {
       return null;
     }
@@ -320,6 +322,26 @@ export async function optionalAuth(
   next();
 }
 
+export async function requireStaff(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  await requireAuth(req, res, () => {
+    if (
+      req.authUser?.role !== "ADMIN" &&
+      req.authUser?.role !== "TEACHER_ASSISTANT"
+    ) {
+      res.status(403).json({
+        code: "FORBIDDEN",
+        message: "Chỉ Cô Thảo (Admin) hoặc Trợ giảng mới có quyền truy cập.",
+      });
+      return;
+    }
+    next();
+  });
+}
+
 export async function requireAdmin(
   req: Request,
   res: Response,
@@ -329,10 +351,26 @@ export async function requireAdmin(
     if (req.authUser?.role !== "ADMIN") {
       res.status(403).json({
         code: "FORBIDDEN",
-        message: "Chỉ tài khoản Quản trị (Cô Thảo) mới có quyền truy cập.",
+        message: "Chỉ tài khoản Quản trị chính (Cô Thảo) mới có quyền thực hiện thao tác này.",
       });
       return;
     }
     next();
   });
+}
+
+export function requireAdminRoleOnly(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (req.authUser?.role !== "ADMIN") {
+    res.status(403).json({
+      code: "ADMIN_ONLY",
+      message:
+        "Tài khoản Trợ giảng không có quyền sửa tài chính, ngân hàng hoặc cấu hình hệ thống.",
+    });
+    return;
+  }
+  next();
 }

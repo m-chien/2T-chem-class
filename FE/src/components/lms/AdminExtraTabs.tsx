@@ -13,12 +13,15 @@ import {
   MessageCircle,
   Plus,
   Send,
+  Sparkles,
   Trash2,
   UserPlus,
   X,
 } from "lucide-react";
 import { apiFetch, uploadAdminMedia } from "@/lib/api";
 import type { GradeFilter } from "@/data/storybook-data";
+import { AdminBulkImportQuizModal } from "@/components/lms/AdminScaleTabs";
+import { ChemText } from "@/components/quiz/ChemText";
 
 /* =========================================================
    SHARED TYPES FOR ADMIN EXTRA TABS
@@ -639,6 +642,7 @@ export function AdminQuizzesTab({
 
   // Part 3 field
   const [shortAnswer, setShortAnswer] = useState("");
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
   async function handleCreateQuiz(e: React.FormEvent) {
     e.preventDefault();
@@ -885,6 +889,14 @@ export function AdminQuizzesTab({
                 <h3 className="font-sans text-[17px] font-bold text-[#3B232B]">
                   + Thêm câu hỏi cho: {activeQuiz.title}
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => setBulkImportOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Nhập nhanh từ Word / Text</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1069,7 +1081,7 @@ export function AdminQuizzesTab({
                             : "Phần III · Trả lời ngắn"}
                       </span>
                       <p className="mt-1 font-semibold text-[#3B232B]">
-                        {idx + 1}. {q.prompt}
+                        {idx + 1}. <ChemText text={q.prompt} />
                       </p>
                     </div>
                     <button
@@ -1086,6 +1098,24 @@ export function AdminQuizzesTab({
                 ))}
               </ul>
             </div>
+
+            <AdminBulkImportQuizModal
+              open={bulkImportOpen}
+              quizId={activeQuiz.id}
+              quizTitle={activeQuiz.title}
+              backendConnected={backendConnected}
+              onClose={() => setBulkImportOpen(false)}
+              onQuestionsAdded={(newQuestions) => {
+                onChangeQuizzes(
+                  quizzes.map((qz) =>
+                    qz.id === activeQuiz.id
+                      ? { ...qz, questions: [...qz.questions, ...newQuestions] }
+                      : qz,
+                  ),
+                );
+              }}
+              showToast={showToast}
+            />
           </>
         ) : (
           <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-10 text-center text-[15px] font-semibold text-[#593D46]">

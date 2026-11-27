@@ -1,5 +1,7 @@
 import { Router } from "express";
+import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { GradeLevel } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../lib/auth";
 import { buildBunnyEmbedUrl } from "../lib/bunny";
@@ -457,5 +459,348 @@ studentRouter.post("/lessons/:lessonId/questions", async (req, res) => {
   } catch (err) {
     console.error("POST /student/lessons/:lessonId/questions error:", err);
     res.status(500).json({ message: "Không thể gửi câu hỏi lúc này." });
+  }
+});
+
+/* =========================================================
+   HỒ SƠ CÁ NHÂN HỌC VIÊN (/ho-so) + ĐỔI MẬT KHẨU + TỰ RESET THIẾT BỊ
+   ========================================================= */
+const SELF_RESET_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+studentRouter.get("/profile", async (req, res) => {
+  try {
+    const authUser = req.authUser!;
+    const [user, completedLessonsCount, quizAttempts, recentOrders] =
+      await Promise.all([
+        prisma.user.findUnique({
+          where: { id: authUser.id },
+          include: {
+            devices: { orderBy: { lastActiveAt: "desc" } },
+            enrollments: {
+              orderBy: { enrolledAt: "desc" },
+              include: {
+                course: {
+                  select: { id: true, slug: true, title: true, grade: true },
+                },
+              },
+            },
+          },
+        }),
+        prisma.lessonProgress.count({
+          where: { userId: authUser.id, isCompleted: true },
+        }),
+        prisma.quizAttempt.findMany({
+          where: { userId: authUser.id },
+          orderBy: { submittedAt: "desc" },
+          take: 10,
+          include: { quiz: { select: { title: true, slug: true } } },
+        }),
+        prisma.paymentOrder.findMany({
+          where: { userId: authUser.id },
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          include: { course: { select: { title: true, slug: true } } },
+        }),
+      ]);
+
+    if (!user) {
+      res.status(404).json({ message: "Không tìm thấy hồ sơ học viên." });
+      return;
+    }
+
+    const canSelfReset =
+      !user.lastSelfDeviceResetAt ||
+      Date.now() - user.lastSelfDeviceResetAt.getTime() >= SELF_RESET_COOLDOWN_MS;
+    const nextResetDays = user.lastSelfDeviceResetAt
+      ? Math.max(
+          0,
+          Math.ceil(
+            (user.lastSelfDeviceResetAt.getTime() +
+              SELF_RESET_COOLDOWN_MS -
+              Date.now()) /
+              (24 * 60 * 60 * 1000),
+          ),
+        )
+      : 0;
+
+    const avgScore =
+      quizAttempts.length > 0
+        ? Math.round(
+            (quizAttempts.reduce((acc, q) => acc + q.score, 0) /
+              quizAttempts.length) *
+              100,
+          ) / 100
+        : null;
+
+    res.json({
+      profile: {
+        id: user.id,
+        username: user.username,
+        email: user.email || "",
+        fullName: user.fullName,
+        phone: user.phone || "",
+        schoolName: user.schoolName || "",
+        parentName: user.parentName || "",
+        parentPhone: user.parentPhone || "",
+        targetGoal: user.targetGoal || "",
+        grade: user.grade || "GRADE_12",
+        gradeLabel: user.gradeLabel || "",
+        role: user.role,
+        maxDevices: user.maxDevices,
+        currentDeviceId: authUser.deviceId,
+        canSelfReset,
+        nextResetDays,
+        lastSelfDeviceResetAt: user.lastSelfDeviceResetAt,
+        createdAt: user.createdAt,
+        devices: user.devices,
+        enrollments: user.enrollments.map((e) => ({
+          id: e.id,
+          courseId: e.courseId,
+          courseSlug: e.course.slug,
+          courseTitle: e.course.title,
+          enrolledAt: e.enrolledAt,
+          expiresAt: e.expiresAt,
+        })),
+        stats: {
+          completedLessonsCount,
+          quizAttemptsCount: quizAttempts.length,
+          averageQuizScore: avgScore,
+        },
+        recentOrders: recentOrders.map((o) => ({
+          id: o.id,
+          orderCode: o.orderCode,
+          courseTitle: o.course.title,
+          amount: o.amount,
+          durationDays: o.durationDays,
+          status: o.status,
+          paidAt: o.paidAt,
+          createdAt: o.createdAt,
+        })),
+      },
+    });
+  } catch (err) {
+    console.error("GET /student/profile error:", err);
+    res.status(500).json({ message: "Không thể tải thông tin cá nhân." });
+  }
+});
+
+const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email("Email chưa hợp lệ.").or(z.literal("")).optional(),
+  phone: z.string().trim().max(24).optional(),
+  schoolName: z.string().trim().max(120).optional(),
+  parentName: z.string().trim().max(100).optional(),
+  parentPhone: z.string().trim().max(24).optional(),
+  targetGoal: z.string().trim().max(120).optional(),
+  grade: z.nativeEnum(GradeLevel).optional(),
+  gradeLabel: z.string().trim().max(48).optional(),
+});
+
+studentRouter.patch("/profile", async (req, res) => {
+  try {
+    const authUser = req.authUser!;
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message:
+          parsed.error.issues[0]?.message || "Thông tin hồ sơ chưa hợp lệ.",
+      });
+      return;
+    }
+
+    const cleanEmail = parsed.data.email?.trim()
+      ? parsed.data.email.trim().toLowerCase()
+      : null;
+
+    if (cleanEmail) {
+      const dup = await prisma.user.findFirst({
+        where: { email: cleanEmail, id: { not: authUser.id } },
+        select: { id: true },
+      });
+      if (dup) {
+        res.status(409).json({
+          message: "Email này đã được sử dụng bởi một tài khoản khác.",
+        });
+        return;
+      }
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: authUser.id },
+      data: {
+        fullName: parsed.data.fullName,
+        email: cleanEmail,
+        phone: parsed.data.phone?.trim() || null,
+        schoolName: parsed.data.schoolName?.trim() || null,
+        parentName: parsed.data.parentName?.trim() || null,
+        parentPhone: parsed.data.parentPhone?.trim() || null,
+        targetGoal: parsed.data.targetGoal?.trim() || null,
+        grade: parsed.data.grade,
+        gradeLabel: parsed.data.gradeLabel?.trim() || undefined,
+      },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        schoolName: true,
+        parentName: true,
+        parentPhone: true,
+        targetGoal: true,
+        grade: true,
+        gradeLabel: true,
+      },
+    });
+
+    res.json({
+      ok: true,
+      profile: updated,
+      message: "Đã cập nhật hồ sơ cá nhân thành công!",
+    });
+  } catch (err) {
+    console.error("PATCH /student/profile error:", err);
+    res.status(500).json({ message: "Không thể cập nhật thông tin cá nhân." });
+  }
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(6, "Mật khẩu mới tối thiểu 6 ký tự.").max(64),
+});
+
+studentRouter.post("/change-password", async (req, res) => {
+  try {
+    const authUser = req.authUser!;
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message:
+          parsed.error.issues[0]?.message || "Vui lòng nhập đầy đủ mật khẩu.",
+      });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: authUser.id } });
+    if (!user) {
+      res.status(404).json({ message: "Không tìm thấy tài khoản." });
+      return;
+    }
+
+    const ok = await bcrypt.compare(
+      parsed.data.currentPassword,
+      user.passwordHash,
+    );
+    if (!ok) {
+      res.status(400).json({ message: "Mật khẩu hiện tại chưa chính xác." });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    res.json({ ok: true, message: "Đã đổi mật khẩu thành công!" });
+  } catch (err) {
+    console.error("POST /student/change-password error:", err);
+    res.status(500).json({ message: "Không thể đổi mật khẩu." });
+  }
+});
+
+studentRouter.post("/self-reset-devices", async (req, res) => {
+  try {
+    const authUser = req.authUser!;
+    const user = await prisma.user.findUnique({ where: { id: authUser.id } });
+    if (!user) {
+      res.status(404).json({ message: "Không tìm thấy tài khoản." });
+      return;
+    }
+
+    if (
+      user.lastSelfDeviceResetAt &&
+      Date.now() - user.lastSelfDeviceResetAt.getTime() < SELF_RESET_COOLDOWN_MS
+    ) {
+      const daysLeft = Math.ceil(
+        (user.lastSelfDeviceResetAt.getTime() +
+          SELF_RESET_COOLDOWN_MS -
+          Date.now()) /
+          (24 * 60 * 60 * 1000),
+      );
+      res.status(429).json({
+        message: `Em vừa dùng quyền tự làm mới thiết bị gần đây. Còn ${daysLeft} ngày nữa mới tự reset tiếp được nhé!`,
+      });
+      return;
+    }
+
+    // Xóa các thiết bị cũ khác, chỉ giữ lại thiết bị hiện tại đang dùng
+    await prisma.$transaction([
+      prisma.userDevice.deleteMany({
+        where: { userId: user.id, deviceId: { not: authUser.deviceId } },
+      }),
+      prisma.user.update({
+        where: { id: user.id },
+        data: { lastSelfDeviceResetAt: new Date() },
+      }),
+    ]);
+
+    const remainingDevices = await prisma.userDevice.findMany({
+      where: { userId: user.id },
+    });
+
+    res.json({
+      ok: true,
+      devices: remainingDevices,
+      message:
+        "Đã gỡ toàn bộ thiết bị cũ và chỉ giữ lại máy hiện tại (có thể tự làm mới lại sau 30 ngày).",
+    });
+  } catch (err) {
+    console.error("POST /student/self-reset-devices error:", err);
+    res.status(500).json({ message: "Không thể làm mới thiết bị." });
+  }
+});
+
+/* =========================================================
+   CHUÔNG THÔNG BÁO CHO HỌC SINH
+   ========================================================= */
+studentRouter.get("/notifications", async (req, res) => {
+  try {
+    const notifications = await prisma.studentNotification.findMany({
+      where: { userId: req.authUser!.id },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    });
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    res.json({ notifications, unreadCount });
+  } catch (err) {
+    console.error("GET /student/notifications error:", err);
+    res.status(500).json({ message: "Không thể tải thông báo." });
+  }
+});
+
+studentRouter.patch("/notifications/read-all", async (req, res) => {
+  try {
+    await prisma.studentNotification.updateMany({
+      where: { userId: req.authUser!.id, isRead: false },
+      data: { isRead: true },
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("PATCH /student/notifications/read-all error:", err);
+    res.status(500).json({ message: "Không thể đánh dấu đã đọc." });
+  }
+});
+
+studentRouter.patch("/notifications/:id/read", async (req, res) => {
+  try {
+    await prisma.studentNotification.updateMany({
+      where: { id: req.params.id, userId: req.authUser!.id },
+      data: { isRead: true },
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("PATCH /student/notifications/:id/read error:", err);
+    res.status(500).json({ message: "Không thể cập nhật thông báo." });
   }
 });
