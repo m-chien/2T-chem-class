@@ -10,6 +10,8 @@ import {
   ClipboardCheck,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileHeart,
   GripVertical,
   ImagePlus,
@@ -22,6 +24,7 @@ import {
   Sparkles,
   Trash2,
   UserPlus,
+  Wand2,
   X,
 } from "lucide-react";
 import { apiFetch, uploadAdminMedia } from "@/lib/api";
@@ -85,6 +88,7 @@ export interface AdminQuizItem {
   grade: Exclude<GradeFilter, "ALL">;
   durationMin: number;
   isPublic: boolean;
+  isPublished?: boolean;
   _count?: { attempts: number };
   questions: Array<{
     id: string;
@@ -724,6 +728,137 @@ export function AdminQuizzesTab({
   // Part 3 field
   const [shortAnswer, setShortAnswer] = useState("");
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkImportMode, setBulkImportMode] = useState<"CREATE_NEW" | "APPEND">(
+    "CREATE_NEW",
+  );
+
+  // 60+ Quiz Scale & Lifecycle states
+  const [quizSearch, setQuizSearch] = useState("");
+  const [quizGradeFilter, setQuizGradeFilter] = useState<GradeFilter>("ALL");
+  const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
+  const [editQuizTitle, setEditQuizTitle] = useState("");
+  const [editQuizGrade, setEditQuizGrade] =
+    useState<Exclude<GradeFilter, "ALL">>("GRADE_12");
+  const [editQuizDuration, setEditQuizDuration] = useState(45);
+  const [editQuizDesc, setEditQuizDesc] = useState("");
+  const [savingQuizMeta, setSavingQuizMeta] = useState(false);
+  const [busyQuizId, setBusyQuizId] = useState<string | null>(null);
+
+  const filteredQuizzes = quizzes.filter((qz) => {
+    if (quizGradeFilter !== "ALL" && qz.grade !== quizGradeFilter) return false;
+    const term = quizSearch.trim().toLowerCase();
+    if (!term) return true;
+    return (
+      qz.title.toLowerCase().includes(term) ||
+      (qz.description || "").toLowerCase().includes(term)
+    );
+  });
+
+  function startEditQuizMeta(qz: AdminQuizItem) {
+    setEditingQuizId(qz.id);
+    setEditQuizTitle(qz.title);
+    setEditQuizGrade(qz.grade);
+    setEditQuizDuration(qz.durationMin);
+    setEditQuizDesc(qz.description || "");
+  }
+
+  async function handleSaveQuizMeta(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingQuizId || !editQuizTitle.trim()) return;
+    setSavingQuizMeta(true);
+    try {
+      if (backendConnected) {
+        const res = await apiFetch<{ quiz: AdminQuizItem }>(
+          `/api/admin/quizzes/${editingQuizId}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              title: editQuizTitle.trim(),
+              grade: editQuizGrade,
+              durationMin: Number(editQuizDuration) || 45,
+              description: editQuizDesc.trim(),
+            }),
+          },
+        );
+        onChangeQuizzes(
+          quizzes.map((q) => (q.id === editingQuizId ? res.quiz : q)),
+        );
+      } else {
+        onChangeQuizzes(
+          quizzes.map((q) =>
+            q.id === editingQuizId
+              ? {
+                  ...q,
+                  title: editQuizTitle.trim(),
+                  grade: editQuizGrade,
+                  durationMin: Number(editQuizDuration) || 45,
+                  description: editQuizDesc.trim(),
+                }
+              : q,
+          ),
+        );
+      }
+      setEditingQuizId(null);
+      showToast("Đã lưu thông tin bộ đề!");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Lỗi cập nhật bộ đề.");
+    } finally {
+      setSavingQuizMeta(false);
+    }
+  }
+
+  async function handleToggleQuizPublished(qz: AdminQuizItem) {
+    const nextPublished = qz.isPublished === false ? true : false;
+    setBusyQuizId(qz.id);
+    try {
+      if (backendConnected) {
+        const res = await apiFetch<{ quiz: AdminQuizItem }>(
+          `/api/admin/quizzes/${qz.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ isPublished: nextPublished }),
+          },
+        );
+        onChangeQuizzes(quizzes.map((q) => (q.id === qz.id ? res.quiz : q)));
+      } else {
+        onChangeQuizzes(
+          quizzes.map((q) =>
+            q.id === qz.id ? { ...q, isPublished: nextPublished } : q,
+          ),
+        );
+      }
+      showToast(
+        nextPublished
+          ? `Đã hiện lại đề "${qz.title}" cho học sinh.`
+          : `Đã ẩn (lưu trữ) đề "${qz.title}" — học sinh sẽ không thấy nhưng điểm cũ vẫn giữ nguyên.`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Lỗi đổi trạng thái đề.");
+    } finally {
+      setBusyQuizId(null);
+    }
+  }
+
+  async function handleCloneQuiz(qz: AdminQuizItem) {
+    setBusyQuizId(qz.id);
+    try {
+      if (backendConnected) {
+        const res = await apiFetch<{ quiz: AdminQuizItem }>(
+          `/api/admin/quizzes/${qz.id}/clone`,
+          { method: "POST" },
+        );
+        onChangeQuizzes([res.quiz, ...quizzes]);
+        setSelectedQuizId(res.quiz.id);
+        showToast(
+          `Đã nhân bản đề "${qz.title}" (đang ở chế độ Ẩn để Cô chỉnh sửa cho năm học mới)!`,
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Lỗi nhân bản bộ đề.");
+    } finally {
+      setBusyQuizId(null);
+    }
+  }
 
   function resetQuestionForm() {
     setEditingQuestionId(null);
@@ -1016,13 +1151,42 @@ export function AdminQuizzesTab({
     <section className="mt-6 grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
       {/* LEFT: Create Quiz & List */}
       <div className="space-y-5 lg:col-span-5">
+        {/* Prominent 1-Minute Smart PDF/Word Paste Card */}
+        <div className="editorial-card rounded-2xl border border-[rgba(200,159,101,0.5)] bg-gradient-to-br from-[#FAF3E3]/85 via-[#FFFDFB] to-[#FDF2F5]/70 p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#BE4B66] text-white shadow-xs">
+              <Wand2 className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-sans text-[16.5px] font-bold text-[#3B232B]">
+                Dán đề từ PDF / Word (Tạo nhanh 1 phút)
+              </h2>
+              <p className="mt-0.5 text-[12.5px] leading-relaxed font-medium text-[#593D46]">
+                Mở file PDF → <kbd className="rounded bg-white px-1 font-mono text-[11px] font-bold">Ctrl+A</kbd> →{" "}
+                <kbd className="rounded bg-white px-1 font-mono text-[11px] font-bold">Ctrl+C</kbd> → dán thẳng. Tự tách 3 phần, tự nhận tên đề &amp; điền Key hàng loạt!
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkImportMode("CREATE_NEW");
+                  setBulkImportOpen(true);
+                }}
+                className="btn-shimmer mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#3B232B] px-4 py-2.5 text-[13.5px] font-bold text-[#FFFDFB] hover:bg-[#593D46]"
+              >
+                <Sparkles className="h-4 w-4 text-[#F3D79B]" />
+                <span>Dán đề PDF / Word tạo đề mới ngay</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <form
           onSubmit={handleCreateQuiz}
           className="editorial-card space-y-3.5 rounded-2xl bg-[#FFFDFB] p-5"
         >
-          <h2 className="flex items-center gap-2 font-sans text-[17px] font-bold text-[#3B232B]">
+          <h2 className="flex items-center gap-2 font-sans text-[16px] font-bold text-[#3B232B]">
             <ClipboardCheck className="h-4.5 w-4.5 text-[#BE4B66]" />
-            <span>+ Tạo đề luyện 3 phần mới</span>
+            <span>Hoặc tạo khung đề trống thủ công</span>
           </h2>
           <input
             type="text"
@@ -1048,7 +1212,7 @@ export function AdminQuizzesTab({
             <input
               type="number"
               min={5}
-              max={120}
+              max={180}
               value={quizDuration}
               onChange={(e) => setQuizDuration(Number(e.target.value))}
               placeholder="Số phút"
@@ -1057,55 +1221,238 @@ export function AdminQuizzesTab({
           </div>
           <button
             type="submit"
-            className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2.5 text-[13.5px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
           >
             <Plus className="h-4 w-4" />
-            <span>Tạo đề luyện online</span>
+            <span>Tạo khung đề trống</span>
           </button>
         </form>
 
-        <div className="editorial-card space-y-2 rounded-2xl bg-[#FFFDFB] p-4">
-          <p className="px-1 text-[13px] font-bold text-[#593D46]">
-            Chọn đề để thêm/xem câu hỏi ({quizzes.length}):
-          </p>
-          {quizzes.map((qz) => (
-            <div
-              key={qz.id}
-              className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-3 transition-colors ${
-                activeQuiz?.id === qz.id
-                  ? "bg-[#FCEEF2] text-[#A63A54]"
-                  : "bg-[#FCF9F7] text-[#3B232B] hover:bg-[#FDF2F5]"
-              }`}
-            >
+        {/* Searchable Quiz List (optimized for 60–200 quizzes) */}
+        <div className="editorial-card space-y-3 rounded-2xl bg-[#FFFDFB] p-4">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-[13.5px] font-bold text-[#3B232B]">
+              Kho đề luyện ({filteredQuizzes.length}/{quizzes.length})
+            </p>
+            <span className="text-[11.5px] font-medium text-[#8C5A68]">
+              Sửa · Ẩn năm cũ · Nhân bản
+            </span>
+          </div>
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#A63A54]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={quizSearch}
+              onChange={(e) => setQuizSearch(e.target.value)}
+              placeholder="Tìm tên đề trong kho 60+ đề..."
+              className="w-full rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] py-2 pr-3 pl-9 text-[13px] font-medium text-[#3B232B] placeholder:text-[#8C5A68]"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "ALL", label: "Tất cả" },
+                { id: "GRADE_12", label: "Hóa 12" },
+                { id: "GRADE_11", label: "Hóa 11" },
+                { id: "GRADE_10", label: "Hóa 10" },
+                { id: "KHTN", label: "KHTN 9" },
+              ] as const
+            ).map((g) => (
               <button
+                key={g.id}
                 type="button"
-                onClick={() => setSelectedQuizId(qz.id)}
-                className="min-w-0 flex-1 cursor-pointer text-left"
+                onClick={() => setQuizGradeFilter(g.id)}
+                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-colors ${
+                  quizGradeFilter === g.id
+                    ? "bg-[#3B232B] text-white"
+                    : "border border-[rgba(190,75,102,0.18)] bg-[#FCF9F7] text-[#593D46] hover:bg-[#FCEEF2]"
+                }`}
               >
-                <p className="truncate text-[14px] font-bold">{qz.title}</p>
-                <p className="text-[12px] font-semibold opacity-80">
-                  {qz.questions.length} câu · {qz.durationMin} phút ·{" "}
-                  {qz._count?.attempts ?? 0} lượt làm
-                </p>
+                {g.label}
               </button>
-              <Link
-                href={`/luyen-de/${qz.slug}`}
-                target="_blank"
-                className="rounded-lg p-1.5 text-[#593D46] hover:bg-white"
-                title="Mở làm thử đề này"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => void handleDeleteQuiz(qz.id)}
-                className="cursor-pointer rounded-lg p-1.5 text-[#A63A54] hover:bg-white"
-                title="Xóa đề"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+            ))}
+          </div>
+
+          <div className="max-h-[520px] space-y-2 overflow-y-auto pr-0.5">
+            {filteredQuizzes.length === 0 ? (
+              <p className="py-6 text-center text-[13px] font-medium text-[#8C5A68]">
+                Không có đề nào khớp bộ lọc.
+              </p>
+            ) : (
+              filteredQuizzes.map((qz) => {
+                const isHidden = qz.isPublished === false;
+                const isEditingMeta = editingQuizId === qz.id;
+                const isBusy = busyQuizId === qz.id;
+
+                if (isEditingMeta) {
+                  return (
+                    <form
+                      key={qz.id}
+                      onSubmit={handleSaveQuizMeta}
+                      className="space-y-2.5 rounded-xl border-2 border-[#BE4B66] bg-[#FDF2F5]/60 p-3"
+                    >
+                      <input
+                        type="text"
+                        required
+                        value={editQuizTitle}
+                        onChange={(e) => setEditQuizTitle(e.target.value)}
+                        placeholder="Tên bộ đề"
+                        className="w-full rounded-lg border border-[rgba(190,75,102,0.25)] bg-white px-2.5 py-1.5 text-[13px] font-bold text-[#3B232B]"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={editQuizGrade}
+                          onChange={(e) =>
+                            setEditQuizGrade(
+                              e.target.value as Exclude<GradeFilter, "ALL">,
+                            )
+                          }
+                          className="rounded-lg border border-[rgba(190,75,102,0.25)] bg-white px-2 py-1.5 text-[12.5px] font-semibold"
+                        >
+                          <option value="GRADE_12">Hóa 12</option>
+                          <option value="GRADE_11">Hóa 11</option>
+                          <option value="GRADE_10">Hóa 10</option>
+                          <option value="KHTN">KHTN 9</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={5}
+                          max={180}
+                          value={editQuizDuration}
+                          onChange={(e) =>
+                            setEditQuizDuration(Number(e.target.value))
+                          }
+                          className="rounded-lg border border-[rgba(190,75,102,0.25)] bg-white px-2.5 py-1.5 text-[12.5px] font-semibold"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={editQuizDesc}
+                        onChange={(e) => setEditQuizDesc(e.target.value)}
+                        placeholder="Mô tả ngắn (tùy chọn)"
+                        className="w-full rounded-lg border border-[rgba(190,75,102,0.25)] bg-white px-2.5 py-1.5 text-[12.5px]"
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingQuizId(null)}
+                          className="cursor-pointer rounded-lg border border-[rgba(190,75,102,0.22)] bg-white px-2.5 py-1 text-[12px] font-bold text-[#593D46]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingQuizMeta}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#BE4B66] px-3 py-1 text-[12px] font-bold text-white disabled:opacity-60"
+                        >
+                          <Save className="h-3 w-3" />
+                          <span>Lưu</span>
+                        </button>
+                      </div>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div
+                    key={qz.id}
+                    className={`rounded-xl px-3.5 py-3 transition-colors ${
+                      activeQuiz?.id === qz.id
+                        ? "border border-[rgba(190,75,102,0.3)] bg-[#FCEEF2] text-[#A63A54]"
+                        : "border border-transparent bg-[#FCF9F7] text-[#3B232B] hover:bg-[#FDF2F5]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuizId(qz.id)}
+                      className="w-full cursor-pointer text-left"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <p className="min-w-0 flex-1 truncate text-[13.5px] font-bold">
+                          {qz.title}
+                        </p>
+                        {isHidden ? (
+                          <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-700">
+                            Đã ẩn
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-[11.5px] font-semibold opacity-80">
+                        {qz.questions.length} câu · {qz.durationMin} phút ·{" "}
+                        {qz._count?.attempts ?? 0} lượt làm
+                      </p>
+                    </button>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-[rgba(190,75,102,0.1)] pt-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditQuizMeta(qz)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/85 px-2 py-1 text-[11px] font-bold text-[#593D46] hover:bg-white hover:text-[#A63A54]"
+                        title="Sửa tên, khối lớp, thời gian"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        <span>Sửa</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleToggleQuizPublished(qz)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/85 px-2 py-1 text-[11px] font-bold text-[#593D46] hover:bg-white hover:text-[#3B232B] disabled:opacity-50"
+                        title={
+                          isHidden
+                            ? "Hiện lại đề cho học sinh"
+                            : "Ẩn (lưu trữ) đề năm cũ"
+                        }
+                      >
+                        {isHidden ? (
+                          <>
+                            <Eye className="h-3 w-3 text-emerald-700" />
+                            <span>Hiện lại</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3 w-3" />
+                            <span>Ẩn</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleCloneQuiz(qz)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/85 px-2 py-1 text-[11px] font-bold text-[#7C5725] hover:bg-white disabled:opacity-50"
+                        title="Nhân bản bộ đề sang bản mới để chỉnh sửa cho năm học sau"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Nhân bản</span>
+                      </button>
+                      <Link
+                        href={`/luyen-de/${qz.slug}`}
+                        target="_blank"
+                        className="ml-auto rounded-lg p-1 text-[#593D46] hover:bg-white"
+                        title="Mở làm thử đề này"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteQuiz(qz.id)}
+                        className="cursor-pointer rounded-lg p-1 text-[#A63A54] hover:bg-white"
+                        title="Xóa đề"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </div>
 
@@ -1140,11 +1487,14 @@ export function AdminQuizzesTab({
                   ) : null}
                   <button
                     type="button"
-                    onClick={() => setBulkImportOpen(true)}
+                    onClick={() => {
+                      setBulkImportMode("APPEND");
+                      setBulkImportOpen(true);
+                    }}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Nhập nhanh từ Word / Text</span>
+                    <Wand2 className="h-3.5 w-3.5" />
+                    <span>Dán thêm câu từ PDF / Word</span>
                   </button>
                 </div>
               </div>
@@ -1526,31 +1876,36 @@ export function AdminQuizzesTab({
                 ))}
               </ul>
             </div>
-
-            <AdminBulkImportQuizModal
-              open={bulkImportOpen}
-              quizId={activeQuiz.id}
-              quizTitle={activeQuiz.title}
-              backendConnected={backendConnected}
-              onClose={() => setBulkImportOpen(false)}
-              onQuestionsAdded={(newQuestions) => {
-                onChangeQuizzes(
-                  quizzes.map((qz) =>
-                    qz.id === activeQuiz.id
-                      ? { ...qz, questions: [...qz.questions, ...newQuestions] }
-                      : qz,
-                  ),
-                );
-              }}
-              showToast={showToast}
-            />
           </>
         ) : (
           <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-10 text-center text-[15px] font-semibold text-[#593D46]">
-            Hãy tạo 1 đề luyện mới bên trái để bắt đầu thêm câu hỏi!
+            Hãy bấm <strong>&ldquo;Dán đề PDF / Word tạo đề mới ngay&rdquo;</strong> bên trái để tạo bộ đề chuẩn 3 phần trong 1 phút!
           </div>
         )}
       </div>
+
+      <AdminBulkImportQuizModal
+        open={bulkImportOpen}
+        quizId={activeQuiz?.id}
+        quizTitle={activeQuiz?.title}
+        defaultMode={bulkImportMode}
+        backendConnected={backendConnected}
+        onClose={() => setBulkImportOpen(false)}
+        onQuizCreated={(createdQuiz) => {
+          onChangeQuizzes([createdQuiz, ...quizzes]);
+          setSelectedQuizId(createdQuiz.id);
+        }}
+        onQuestionsAdded={(targetQuizId, newQuestions) => {
+          onChangeQuizzes(
+            quizzes.map((qz) =>
+              qz.id === targetQuizId
+                ? { ...qz, questions: [...qz.questions, ...newQuestions] }
+                : qz,
+            ),
+          );
+        }}
+        showToast={showToast}
+      />
     </section>
   );
 }

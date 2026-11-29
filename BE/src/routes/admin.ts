@@ -1348,6 +1348,81 @@ adminRouter.post("/quizzes", async (req, res) => {
   }
 });
 
+const updateQuizSchema = createQuizSchema.partial().extend({
+  isPublished: z.boolean().optional(),
+});
+
+adminRouter.patch("/quizzes/:id", async (req, res) => {
+  try {
+    const parsed = updateQuizSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Thông tin cập nhật bộ đề không hợp lệ." });
+      return;
+    }
+    const quiz = await prisma.practiceQuiz.update({
+      where: { id: String(req.params.id) },
+      data: parsed.data,
+      include: {
+        questions: { orderBy: [{ part: "asc" }, { sortOrder: "asc" }] },
+        _count: { select: { attempts: true } },
+      },
+    });
+    res.json({ quiz });
+  } catch (err) {
+    console.error("PATCH /admin/quizzes/:id error:", err);
+    res.status(500).json({ message: "Không thể cập nhật bộ đề." });
+  }
+});
+
+adminRouter.post("/quizzes/:id/clone", async (req, res) => {
+  try {
+    const source = await prisma.practiceQuiz.findUnique({
+      where: { id: String(req.params.id) },
+      include: {
+        questions: { orderBy: [{ part: "asc" }, { sortOrder: "asc" }] },
+      },
+    });
+    if (!source) {
+      res.status(404).json({ message: "Không tìm thấy bộ đề gốc để nhân bản." });
+      return;
+    }
+    const newTitle = `${source.title} (Bản sao)`;
+    const slug = `${source.slug.slice(0, 42)}-${crypto.randomBytes(2).toString("hex")}`;
+    const cloned = await prisma.practiceQuiz.create({
+      data: {
+        slug,
+        title: newTitle,
+        description: source.description,
+        grade: source.grade,
+        durationMin: source.durationMin,
+        isPublic: source.isPublic,
+        isPublished: false,
+        questions: {
+          create: source.questions.map((q) => ({
+            part: q.part,
+            sortOrder: q.sortOrder,
+            prompt: q.prompt,
+            imageUrl: q.imageUrl,
+            optionsJson: (q.optionsJson ?? undefined) as object | undefined,
+            correctAnswer: q.correctAnswer,
+            explanation: q.explanation,
+            explanationImageUrl: q.explanationImageUrl,
+            points: q.points,
+          })),
+        },
+      },
+      include: {
+        questions: { orderBy: [{ part: "asc" }, { sortOrder: "asc" }] },
+        _count: { select: { attempts: true } },
+      },
+    });
+    res.status(201).json({ quiz: cloned });
+  } catch (err) {
+    console.error("POST /admin/quizzes/:id/clone error:", err);
+    res.status(500).json({ message: "Không thể nhân bản bộ đề." });
+  }
+});
+
 adminRouter.delete("/quizzes/:id", async (req, res) => {
   try {
     await prisma.practiceQuiz.delete({ where: { id: req.params.id } });

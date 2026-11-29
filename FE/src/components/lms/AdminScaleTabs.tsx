@@ -1,7 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -10,6 +13,7 @@ import {
   FileUp,
   KeyRound,
   Lock,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
@@ -19,12 +23,21 @@ import {
   Unlock,
   UserCog,
   Users,
+  Wand2,
   X,
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { LmsCourse } from "@/data/lms-mock-data";
 import type { AdminQuizItem } from "@/components/lms/AdminExtraTabs";
+import { ChemText } from "@/components/quiz/ChemText";
+import {
+  applyPart1AnswerKey,
+  applyPart2AnswerKey,
+  applyPart3AnswerKey,
+  parseVietnameseExamText,
+  type ParsedExamQuestionDraft,
+} from "@/lib/exam-text-parser";
 
 /* =========================================================
    SHARED TYPES FOR SCALE TABS (PHASE 3)
@@ -1255,156 +1268,823 @@ export function AdminBulkImportStudentsModal({
 }
 
 /* =========================================================
-   4. MODAL IMPORT NHANH CÂU HỎI 3 PHẦN TỪ WORD / TEXT
+   4. MODAL DÁN ĐỀ THÔNG MINH 2 BƯỚC TỪ PDF / WORD (60+ ĐỀ)
    ========================================================= */
 
-const SAMPLE_WORD_QUIZ = `Câu 1: Thủy phân hoàn toàn ester CH3COOC2H5 trong dung dịch NaOH đun nóng thu được muối nào sau đây?
-A. HCOONa
-B. CH3COONa
-C. C2H5COONa
-D. C2H5ONa
-Đáp án: B
-Giải thích: CH3COOC2H5 + NaOH -> CH3COONa + C2H5OH.
+const SAMPLE_PDF_PASTE_QUIZ = `2T Chem Class – Cô Thảo Trị Mất Gốc Hóa
+ĐỀ ÔN TẬP GIỮA HỌC KÌ I – ĐỀ SỐ 3 Hóa học 11 – Năm học 2026 – 2027 Thời gian làm bài: 45 phút
 
-[P2] Câu 2: Xét phản ứng ester hóa thuận nghịch: CH3COOH + C2H5OH <=> CH3COOC2H5 + H2O (H2SO4 đặc, t^o). Các phát biểu sau đúng hay sai?
-a) H2SO4 đặc vừa làm xúc tác vừa hút nước làm chuyển dịch cân bằng theo chiều thuận. [Đ]
-b) Phản ứng ester hóa luôn đạt hiệu suất 100%. [S]
-c) Ethyl acetate tạo thành có mùi thơm nhẹ, ít tan trong nước và nổi lên trên. [Đ]
-d) Có thể dùng dung dịch NaOH để tách riêng ester ngay từ đầu phản ứng. [S]
-Giải thích: Phản ứng ester hóa là phản ứng thuận nghịch nên hiệu suất luôn nhỏ hơn 100%.
+Phần I: (3 câu; 3 điểm). Trắc nghiệm nhiều lựa chọn.
+Câu 1: Hằng số cân bằng KC của một phản ứng thuận nghịch phụ thuộc vào yếu tố nào sau đây?
+A. Nồng độ. B. Nhiệt độ. C. Áp suất. D. Chất xúc tác.
+................................................................................
+Câu 2: Phương trình điện li viết đúng là
+A. H2SO4 → 2H+ + SO4− B. NaOH ⇌ Na+ + OH− C. AlCl3 → Al3+ + Cl3- D. HF ⇌ H+ + F-
+Câu 3: Cho phương trình: NH3 + H2O ⇌ NH4+ + OH-. Trong phản ứng thuận, theo thuyết Bronsted – Lowry chất nào là base?
+A. NH3. B. H2O. C. NH4+. D. OH-.
+GV Huỳnh Thị Thu Thảo
 
-[P3] Câu 3: Cho 8,8 gam CH3COOC2H5 tác dụng vừa đủ với dung dịch NaOH, cô cạn dung dịch sau phản ứng thu được bao nhiêu gam muối khan?
-Đáp số: 8.2
-Giải thích: n_{ester} = \\frac{8,8}{88} = 0,1 mol -> m_{CH3COONa} = 0,1 \\times 82 = 8,2 gam.`;
+Phần II: (1 câu; 1,0 điểm) Trắc nghiệm đúng sai.
+Câu 1: Nitric acid là một chất có tính oxi hóa mạnh.
+a) Cu không tan trong dung dịch HCl nhưng tan trong dung dịch HNO3 loãng.
+b) Cho Al tác dụng với HNO3 đặc, nguội thấy có khí màu nâu đỏ thoát ra.
+c) Trong HNO3, nitrogen có số oxi hóa +3.
+d) Do có tính oxi hóa mạnh nên HNO3 thường dùng để phá mẫu quặng trong nghiên cứu.
+
+Phần III: (2 câu; 1,0 điểm) Trắc nghiệm trả lời ngắn.
+Câu 1: Có 200 mL dung dịch Ba(OH)2 0,05M. Tính giá trị pH?
+................................................................................
+Câu 2: Trộn 100 mL dung dịch HCl 0,1M với 100 mL dung dịch NaOH 0,1M. Giá trị pH của dung dịch thu được là bao nhiêu?
+
+Phần IV: Tự luận (2,0 điểm).
+Câu 1: Cân bằng phản ứng oxi hóa - khử sau bằng phương pháp thăng bằng electron.`;
 
 export function AdminBulkImportQuizModal({
   open,
   quizId,
   quizTitle,
+  defaultMode,
   backendConnected,
   onClose,
   onQuestionsAdded,
+  onQuizCreated,
   showToast,
 }: {
   open: boolean;
-  quizId: string;
-  quizTitle: string;
+  quizId?: string;
+  quizTitle?: string;
+  defaultMode?: "CREATE_NEW" | "APPEND";
   backendConnected: boolean;
   onClose: () => void;
-  onQuestionsAdded: (added: AdminQuizItem["questions"]) => void;
+  onQuestionsAdded?: (quizId: string, added: AdminQuizItem["questions"]) => void;
+  onQuizCreated?: (created: AdminQuizItem) => void;
   showToast: (msg: string) => void;
 }) {
+  const [step, setStep] = useState<"PASTE" | "PREVIEW">("PASTE");
   const [rawText, setRawText] = useState("");
+  const [targetMode, setTargetMode] = useState<"CREATE_NEW" | "APPEND">(
+    defaultMode ?? (quizId ? "APPEND" : "CREATE_NEW"),
+  );
+  const [newQuizTitle, setNewQuizTitle] = useState("");
+  const [newQuizGrade, setNewQuizGrade] = useState<
+    "GRADE_12" | "GRADE_11" | "GRADE_10" | "KHTN"
+  >("GRADE_12");
+  const [newQuizDuration, setNewQuizDuration] = useState(45);
+
+  const [drafts, setDrafts] = useState<ParsedExamQuestionDraft[]>([]);
+  const [essaySectionText, setEssaySectionText] = useState("");
+  const [p1Key, setP1Key] = useState("");
+  const [p2Key, setP2Key] = useState("");
+  const [p3Key, setP3Key] = useState("");
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setStep("PASTE");
+      setTargetMode(defaultMode ?? (quizId ? "APPEND" : "CREATE_NEW"));
+      setEditingDraftId(null);
+    }
+  }, [open, defaultMode, quizId]);
+
+  const counts = useMemo(() => {
+    let p1 = 0;
+    let p2 = 0;
+    let p3 = 0;
+    let missingP3 = 0;
+    for (const d of drafts) {
+      if (d.part === "PART_1_MCQ") p1 += 1;
+      else if (d.part === "PART_2_TRUE_FALSE") p2 += 1;
+      else {
+        p3 += 1;
+        if (!d.correctAnswer.trim()) missingP3 += 1;
+      }
+    }
+    return { p1, p2, p3, missingP3 };
+  }, [drafts]);
 
   if (!open) return null;
 
-  async function handleImport(e: React.FormEvent) {
-    e.preventDefault();
-    if (rawText.trim().length < 10) {
-      showToast("Vui lòng dán nội dung câu hỏi từ Word hoặc bấm 'Điền mẫu chuẩn'.");
+  function handleAnalyzeText() {
+    if (rawText.trim().length < 15) {
+      showToast(
+        "Vui lòng dán nội dung đề từ PDF / Word hoặc bấm 'Dán thử đề mẫu PDF'.",
+      );
       return;
     }
+    const parsed = parseVietnameseExamText(rawText);
+    if (parsed.questions.length === 0) {
+      showToast(
+        "Chưa nhận diện được câu hỏi nào (hãy đảm bảo trong đề có 'Câu 1:', 'Câu 2:', ...).",
+      );
+      return;
+    }
+    setDrafts(parsed.questions);
+    setEssaySectionText(parsed.essaySectionText);
+    setNewQuizTitle(
+      parsed.detectedTitle ||
+        `Đề luyện Hóa ${parsed.detectedGrade === "GRADE_11" ? "11" : parsed.detectedGrade === "GRADE_10" ? "10" : parsed.detectedGrade === "KHTN" ? "KHTN 9" : "12"} mới`,
+    );
+    setNewQuizGrade(parsed.detectedGrade);
+    setNewQuizDuration(parsed.detectedDurationMin || 45);
+    setP1Key("");
+    setP2Key("");
+    setP3Key("");
+    setEditingDraftId(null);
+    setStep("PREVIEW");
+  }
+
+  function updateDraft(
+    tempId: string,
+    updater: (prev: ParsedExamQuestionDraft) => ParsedExamQuestionDraft,
+  ) {
+    setDrafts((prev) =>
+      prev.map((d) => (d.tempId === tempId ? updater(d) : d)),
+    );
+  }
+
+  function removeDraft(tempId: string) {
+    setDrafts((prev) => prev.filter((d) => d.tempId !== tempId));
+    if (editingDraftId === tempId) setEditingDraftId(null);
+  }
+
+  async function handleSaveImported() {
+    if (drafts.length === 0) {
+      showToast("Không còn câu hỏi nào để lưu.");
+      return;
+    }
+    const effectiveMode = quizId ? targetMode : "CREATE_NEW";
+    if (effectiveMode === "CREATE_NEW" && newQuizTitle.trim().length < 3) {
+      showToast("Vui lòng nhập Tên đề luyện (ít nhất 3 ký tự).");
+      return;
+    }
+
+    const payloadQuestions = drafts.map((d) => ({
+      part: d.part,
+      prompt: d.prompt.trim(),
+      optionsJson:
+        d.part === "PART_1_MCQ"
+          ? d.mcqOptions
+          : d.part === "PART_2_TRUE_FALSE"
+            ? d.tfItems
+            : undefined,
+      correctAnswer:
+        d.part === "PART_2_TRUE_FALSE"
+          ? null
+          : d.correctAnswer.trim() || null,
+      explanation: d.explanation.trim() || null,
+      points: d.points,
+    }));
 
     setImporting(true);
     try {
       if (backendConnected) {
-        const res = await apiFetch<{
-          importedCount: number;
-          questions: AdminQuizItem["questions"];
-        }>(`/api/admin/quizzes/${quizId}/import-text`, {
-          method: "POST",
-          body: JSON.stringify({ rawText }),
-        });
-        onQuestionsAdded(res.questions);
-        setRawText("");
-        onClose();
-        showToast(
-          `Đã nhập tự động ${res.importedCount} câu hỏi vào đề "${quizTitle}"!`,
-        );
+        if (effectiveMode === "CREATE_NEW") {
+          const createdRes = await apiFetch<{ quiz: AdminQuizItem }>(
+            "/api/admin/quizzes",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                title: newQuizTitle.trim(),
+                grade: newQuizGrade,
+                durationMin: Number(newQuizDuration) || 45,
+                isPublic: true,
+              }),
+            },
+          );
+          const bulkRes = await apiFetch<{
+            importedCount: number;
+            questions: AdminQuizItem["questions"];
+          }>(`/api/admin/quizzes/${createdRes.quiz.id}/bulk-questions`, {
+            method: "POST",
+            body: JSON.stringify({ questions: payloadQuestions }),
+          });
+          onQuizCreated?.({
+            ...createdRes.quiz,
+            questions: bulkRes.questions,
+          });
+          setRawText("");
+          setDrafts([]);
+          onClose();
+          showToast(
+            `Đã tạo bộ đề "${createdRes.quiz.title}" kèm ${bulkRes.importedCount} câu hỏi!`,
+          );
+        } else if (quizId) {
+          const bulkRes = await apiFetch<{
+            importedCount: number;
+            questions: AdminQuizItem["questions"];
+          }>(`/api/admin/quizzes/${quizId}/bulk-questions`, {
+            method: "POST",
+            body: JSON.stringify({ questions: payloadQuestions }),
+          });
+          onQuestionsAdded?.(quizId, bulkRes.questions);
+          setRawText("");
+          setDrafts([]);
+          onClose();
+          showToast(
+            `Đã lưu ${bulkRes.importedCount} câu hỏi vào đề "${quizTitle}"!`,
+          );
+        }
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi nhập câu hỏi.");
+      showToast(err instanceof Error ? err.message : "Lỗi khi lưu bộ đề.");
     } finally {
       setImporting(false);
     }
   }
 
+  let p1Counter = 0;
+  let p2Counter = 0;
+  let p3Counter = 0;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/50 p-3 backdrop-blur-xs sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="editorial-card max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[24px] bg-[#FFFDFB]">
-        <div className="flex items-center justify-between border-b border-[rgba(190,75,102,0.14)] bg-[#FCEEF2]/85 px-6 py-4">
+      <div className="editorial-card flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[24px] bg-[#FFFDFB]">
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[rgba(190,75,102,0.14)] bg-[#FCEEF2]/85 px-6 py-4">
           <div className="min-w-0">
-            <h3 className="truncate font-sans text-[18px] font-bold text-[#3B232B]">
-              Nhập nhanh câu hỏi 3 phần từ Word / Text
-            </h3>
-            <p className="truncate text-[12.5px] font-semibold text-[#A63A54]">
-              Đề đích: {quizTitle}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Wand2 className="h-4.5 w-4.5 text-[#BE4B66]" />
+              <h3 className="truncate font-sans text-[17.5px] font-bold text-[#3B232B]">
+                Dán đề thông minh từ PDF / Word (Chuẩn 3 phần)
+              </h3>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] font-bold">
+              <span
+                className={
+                  step === "PASTE" ? "text-[#A63A54]" : "text-emerald-700"
+                }
+              >
+                {step === "PASTE" ? "●" : "✓"} Bước 1: Dán nguyên văn PDF/Word
+              </span>
+              <span className="text-[#8C5A68]">→</span>
+              <span
+                className={
+                  step === "PREVIEW" ? "text-[#A63A54]" : "text-[#8C5A68]"
+                }
+              >
+                {step === "PREVIEW" ? "●" : "○"} Bước 2: Điền Key nhanh &amp; Xem
+                trước công thức
+              </span>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-full p-1 text-[#593D46] hover:bg-white"
+            className="cursor-pointer rounded-full p-1.5 text-[#593D46] hover:bg-white"
             aria-label="Đóng"
           >
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
-        <form onSubmit={handleImport} className="space-y-4 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/65 px-4 py-3 text-[12.5px] font-medium text-[#593D46]">
-            <div>
-              <strong className="text-[#7C5725]">Mẹo gõ công thức Hóa đẹp:</strong>{" "}
-              Dán thẳng <code>H2SO4</code>, <code>CH3COOH</code>, <code>H2O</code> hoặc dùng{" "}
-              <code>Fe^{"{3+}"}</code>, <code>{"<=>"}</code> (⇌), <code>{"->"}</code> (→),{" "}
-              <code>\frac{"{a}"}{"{b}"}</code>.
+        {/* Body */}
+        {step === "PASTE" ? (
+          <div className="flex-1 space-y-4 overflow-y-auto p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/70 px-4 py-3.5 text-[13px] font-medium text-[#593D46]">
+              <div className="space-y-1">
+                <p className="font-bold text-[#7C5725]">
+                  Chỉ cần mở file PDF đề của Cô → Ctrl + A → Ctrl + C → Ctrl + V thẳng vào ô dưới!
+                </p>
+                <p className="text-[12.5px]">
+                  Hệ thống <strong>tự xóa tiêu đề trang, tên GV, dấu chấm viết tay</strong>, tự tách{" "}
+                  <strong>Phần I (A/B/C/D cùng 1 dòng)</strong>, <strong>Phần II (a/b/c/d)</strong>,{" "}
+                  <strong>Phần III</strong> và tách riêng <strong>Phần IV Tự luận</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRawText(SAMPLE_PDF_PASTE_QUIZ)}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#3B232B] px-3.5 py-1.5 text-[12px] font-bold text-[#FFFDFB] hover:bg-[#593D46]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Dán thử đề mẫu PDF</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setRawText(SAMPLE_WORD_QUIZ)}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#3B232B] px-3 py-1.5 text-[12px] font-bold text-[#FFFDFB] hover:bg-[#593D46]"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Điền mẫu chuẩn 3 phần</span>
-            </button>
-          </div>
 
-          <textarea
-            rows={13}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="Dán toàn bộ đề từ file Word vào đây (hỗ trợ cả Phần I A/B/C/D, Phần II Đúng/Sai a) b) c) d) [Đ]/[S] và Phần III Đáp số: ...)"
-            className="w-full rounded-xl border border-[rgba(190,75,102,0.24)] bg-[#FCF9F7] p-4 font-mono text-[13px] leading-relaxed text-[#3B232B]"
-          />
+            <textarea
+              rows={14}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder="Nhấn Ctrl + V để dán nguyên văn đề Hóa từ file PDF hoặc Word vào đây..."
+              className="w-full rounded-2xl border border-[rgba(190,75,102,0.24)] bg-[#FCF9F7] p-4 font-mono text-[13px] leading-relaxed text-[#3B232B] focus:border-[#BE4B66] focus:outline-none"
+            />
 
-          <div className="flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-4 py-2.5 text-[13.5px] font-bold text-[#593D46]"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={importing || rawText.trim().length < 10}
-              className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-50"
-            >
-              <FileUp className="h-4 w-4" />
-              <span>
-                {importing ? "Đang tách câu & lưu..." : "Phân tích & Nhập vào đề"}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[12.5px] font-medium text-[#8C5A68]">
+                {rawText.trim().length > 0
+                  ? `Đã dán ${rawText.trim().length.toLocaleString("vi-VN")} ký tự`
+                  : "Chưa có dữ liệu — có thể thử với nút Dán thử đề mẫu PDF ở trên"}
               </span>
-            </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-4 py-2.5 text-[13.5px] font-bold text-[#593D46]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={rawText.trim().length < 15}
+                  onClick={handleAnalyzeText}
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-50"
+                >
+                  <span>Phân tích &amp; Xem trước</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           </div>
-        </form>
+        ) : (
+          <>
+            <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+              {/* Target destination: Create New Quiz vs Append */}
+              <div className="rounded-2xl border border-[rgba(190,75,102,0.18)] bg-[#FCF9F7] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[13px] font-bold text-[#3B232B]">
+                    Nơi lưu {drafts.length} câu hỏi vừa tách:
+                  </p>
+                  {quizId ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTargetMode("CREATE_NEW")}
+                        className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-bold transition-colors ${
+                          targetMode === "CREATE_NEW"
+                            ? "bg-[#BE4B66] text-white"
+                            : "border border-[rgba(190,75,102,0.22)] bg-white text-[#593D46]"
+                        }`}
+                      >
+                        + Tạo bộ đề mới
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTargetMode("APPEND")}
+                        className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-bold transition-colors ${
+                          targetMode === "APPEND"
+                            ? "bg-[#3B232B] text-white"
+                            : "border border-[rgba(190,75,102,0.22)] bg-white text-[#593D46]"
+                        }`}
+                      >
+                        Thêm vào đề đang chọn ({quizTitle?.slice(0, 28)}...)
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {!quizId || targetMode === "CREATE_NEW" ? (
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={newQuizTitle}
+                      onChange={(e) => setNewQuizTitle(e.target.value)}
+                      placeholder="Tên bộ đề luyện (hệ thống tự nhận diện)"
+                      className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-3.5 py-2 text-[13.5px] font-bold text-[#3B232B] sm:col-span-7"
+                    />
+                    <select
+                      value={newQuizGrade}
+                      onChange={(e) =>
+                        setNewQuizGrade(
+                          e.target.value as
+                            | "GRADE_12"
+                            | "GRADE_11"
+                            | "GRADE_10"
+                            | "KHTN",
+                        )
+                      }
+                      className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-3 py-2 text-[13px] font-bold text-[#3B232B] sm:col-span-3"
+                    >
+                      <option value="GRADE_12">Hóa 12</option>
+                      <option value="GRADE_11">Hóa 11</option>
+                      <option value="GRADE_10">Hóa 10</option>
+                      <option value="KHTN">KHTN 9</option>
+                    </select>
+                    <div className="relative sm:col-span-2">
+                      <input
+                        type="number"
+                        min={5}
+                        max={180}
+                        value={newQuizDuration}
+                        onChange={(e) =>
+                          setNewQuizDuration(Number(e.target.value))
+                        }
+                        className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-white py-2 pr-10 pl-3 text-[13px] font-bold text-[#3B232B]"
+                      />
+                      <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] font-bold text-[#8C5A68]">
+                        phút
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[13px] font-semibold text-[#A63A54]">
+                    Sẽ nối thêm {drafts.length} câu hỏi vào cuối bộ đề:{" "}
+                    <strong>{quizTitle}</strong>
+                  </p>
+                )}
+
+                {/* Detected summary badges */}
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] font-bold">
+                  <span className="rounded-full bg-[#FCEEF2] px-2.5 py-0.5 text-[#A63A54]">
+                    Phần I (TN): {counts.p1} câu
+                  </span>
+                  <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-sky-800">
+                    Phần II (Đ/S): {counts.p2} câu
+                  </span>
+                  <span className="rounded-full bg-[#FAF3E3] px-2.5 py-0.5 text-[#7C5725]">
+                    Phần III (Trả lời ngắn): {counts.p3} câu
+                  </span>
+                  {counts.missingP3 > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
+                      <AlertCircle className="h-3.5 w-3.5" />
+                      <span>
+                        Còn {counts.missingP3} câu Phần III chưa có đáp số
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
+
+                {essaySectionText ? (
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[12px] font-medium text-amber-900">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <span>
+                      <strong>Đã tự động tách riêng Phần IV (Tự luận)</strong> để
+                      không bị dính vào Phần III trắc nghiệm chấm tự động.
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Quick Answer Key Bar */}
+              <div className="rounded-2xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/55 p-4">
+                <p className="text-[13.5px] font-bold text-[#7C5725]">
+                  ⚡ Nhập nhanh Bảng đáp án (Key) — điền 1 dòng cho cả phần rồi bấm Áp dụng (hoặc bấm trực tiếp từng câu bên dưới):
+                </p>
+                <div className="mt-3 space-y-2">
+                  {counts.p1 > 0 ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={p1Key}
+                        onChange={(e) => setP1Key(e.target.value)}
+                        placeholder="Key Phần I (vd: 1B 2C 3C 4D 5A 6A 7A 8B 9B 10A 11B 12B hoặc BCCDA...)"
+                        className="flex-1 rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-3 py-2 text-[13px] font-semibold text-[#3B232B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!p1Key.trim()) return;
+                          setDrafts((prev) => applyPart1AnswerKey(prev, p1Key));
+                          showToast("Đã áp dụng Key đáp án Phần I!");
+                        }}
+                        className="shrink-0 cursor-pointer rounded-xl bg-[#3B232B] px-3.5 py-2 text-[12.5px] font-bold text-white hover:bg-[#593D46]"
+                      >
+                        Áp Key Phần I
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {counts.p2 > 0 ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={p2Key}
+                        onChange={(e) => setP2Key(e.target.value)}
+                        placeholder="Key Phần II (vd: 1: SSĐĐ, 2: ĐSSĐ hoặc SSĐĐ ĐSSĐ)"
+                        className="flex-1 rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-3 py-2 text-[13px] font-semibold text-[#3B232B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!p2Key.trim()) return;
+                          setDrafts((prev) => applyPart2AnswerKey(prev, p2Key));
+                          showToast("Đã áp dụng Key Đúng/Sai Phần II!");
+                        }}
+                        className="shrink-0 cursor-pointer rounded-xl bg-[#3B232B] px-3.5 py-2 text-[12.5px] font-bold text-white hover:bg-[#593D46]"
+                      >
+                        Áp Key Phần II
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {counts.p3 > 0 ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={p3Key}
+                        onChange={(e) => setP3Key(e.target.value)}
+                        placeholder="Key Phần III cách nhau bằng dấu | (vd: 1: 13 | 2: 7 | 3: 0.78 | 4: 0.74)"
+                        className="flex-1 rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-3 py-2 text-[13px] font-semibold text-[#3B232B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!p3Key.trim()) return;
+                          setDrafts((prev) => applyPart3AnswerKey(prev, p3Key));
+                          showToast("Đã áp dụng đáp số Phần III!");
+                        }}
+                        className="shrink-0 cursor-pointer rounded-xl bg-[#3B232B] px-3.5 py-2 text-[12.5px] font-bold text-white hover:bg-[#593D46]"
+                      >
+                        Áp Key Phần III
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Editable Question Preview List */}
+              <div className="space-y-3">
+                {drafts.map((q) => {
+                  const numInPart =
+                    q.part === "PART_1_MCQ"
+                      ? ++p1Counter
+                      : q.part === "PART_2_TRUE_FALSE"
+                        ? ++p2Counter
+                        : ++p3Counter;
+                  const isEditing = editingDraftId === q.tempId;
+
+                  return (
+                    <div
+                      key={q.tempId}
+                      className="rounded-2xl border border-[rgba(190,75,102,0.16)] bg-white p-4 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              q.part === "PART_1_MCQ"
+                                ? "bg-[#FCEEF2] text-[#A63A54]"
+                                : q.part === "PART_2_TRUE_FALSE"
+                                  ? "bg-sky-50 text-sky-800"
+                                  : "bg-[#FAF3E3] text-[#7C5725]"
+                            }`}
+                          >
+                            {q.part === "PART_1_MCQ"
+                              ? `Phần I · Câu ${numInPart}`
+                              : q.part === "PART_2_TRUE_FALSE"
+                                ? `Phần II · Câu ${numInPart}`
+                                : `Phần III · Câu ${numInPart}`}
+                          </span>
+                          {q.part === "PART_1_MCQ" ? (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                              Đáp án: {q.correctAnswer}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingDraftId(isEditing ? null : q.tempId)
+                            }
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-bold ${
+                              isEditing
+                                ? "bg-[#BE4B66] text-white"
+                                : "border border-[rgba(190,75,102,0.2)] text-[#593D46] hover:bg-[#FCEEF2]"
+                            }`}
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>{isEditing ? "Xong" : "Sửa chữ"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeDraft(q.tempId)}
+                            className="cursor-pointer rounded-lg p-1.5 text-[#A63A54] hover:bg-rose-50"
+                            title="Xóa câu này khỏi danh sách nhập"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Prompt */}
+                      {isEditing ? (
+                        <textarea
+                          rows={2}
+                          value={q.prompt}
+                          onChange={(e) =>
+                            updateDraft(q.tempId, (prev) => ({
+                              ...prev,
+                              prompt: e.target.value,
+                            }))
+                          }
+                          className="mt-2.5 w-full rounded-xl border border-[rgba(190,75,102,0.24)] bg-[#FCF9F7] p-2.5 text-[13.5px] font-medium text-[#3B232B]"
+                        />
+                      ) : (
+                        <p className="mt-2 text-[14px] leading-relaxed font-semibold text-[#3B232B]">
+                          <ChemText text={q.prompt} />
+                        </p>
+                      )}
+
+                      {/* Part I Options */}
+                      {q.part === "PART_1_MCQ" && q.mcqOptions ? (
+                        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {q.mcqOptions.map((opt, oIdx) => {
+                            const isCorrect = q.correctAnswer === opt.key;
+                            return isEditing ? (
+                              <div
+                                key={opt.key}
+                                className="flex items-center gap-1.5"
+                              >
+                                <span className="font-bold text-[#A63A54]">
+                                  {opt.key}.
+                                </span>
+                                <input
+                                  type="text"
+                                  value={opt.text}
+                                  onChange={(e) =>
+                                    updateDraft(q.tempId, (prev) => ({
+                                      ...prev,
+                                      mcqOptions: prev.mcqOptions?.map(
+                                        (item, idx) =>
+                                          idx === oIdx
+                                            ? { ...item, text: e.target.value }
+                                            : item,
+                                      ),
+                                    }))
+                                  }
+                                  className="flex-1 rounded-lg border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2.5 py-1.5 text-[13px]"
+                                />
+                              </div>
+                            ) : (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() =>
+                                  updateDraft(q.tempId, (prev) => ({
+                                    ...prev,
+                                    correctAnswer: opt.key,
+                                  }))
+                                }
+                                className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-[13px] transition-colors ${
+                                  isCorrect
+                                    ? "border-emerald-400 bg-emerald-50 font-bold text-emerald-900"
+                                    : "border-[rgba(190,75,102,0.16)] bg-[#FCF9F7] font-medium text-[#3B232B] hover:border-[#BE4B66]"
+                                }`}
+                              >
+                                <span
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold ${
+                                    isCorrect
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-white text-[#593D46]"
+                                  }`}
+                                >
+                                  {opt.key}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <ChemText text={opt.text} />
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+
+                      {/* Part II Statements */}
+                      {q.part === "PART_2_TRUE_FALSE" && q.tfItems ? (
+                        <div className="mt-3 space-y-2">
+                          {q.tfItems.map((it, sIdx) => (
+                            <div
+                              key={it.key}
+                              className="flex items-start justify-between gap-2.5 rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] px-3 py-2 text-[13px]"
+                            >
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={it.text}
+                                  onChange={(e) =>
+                                    updateDraft(q.tempId, (prev) => ({
+                                      ...prev,
+                                      tfItems: prev.tfItems?.map((row, idx) =>
+                                        idx === sIdx
+                                          ? { ...row, text: e.target.value }
+                                          : row,
+                                      ),
+                                    }))
+                                  }
+                                  className="flex-1 rounded-lg border border-[rgba(190,75,102,0.2)] bg-white px-2.5 py-1 text-[13px]"
+                                />
+                              ) : (
+                                <p className="flex-1 font-medium text-[#3B232B]">
+                                  <strong className="text-[#A63A54]">
+                                    {it.key})
+                                  </strong>{" "}
+                                  <ChemText text={it.text} />
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft(q.tempId, (prev) => ({
+                                    ...prev,
+                                    tfItems: prev.tfItems?.map((row, idx) =>
+                                      idx === sIdx
+                                        ? { ...row, isTrue: !row.isTrue }
+                                        : row,
+                                    ),
+                                  }))
+                                }
+                                className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11.5px] font-bold transition-colors ${
+                                  it.isTrue
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-rose-600 text-white"
+                                }`}
+                              >
+                                {it.isTrue ? "Đúng" : "Sai"}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {/* Part III Short Answer */}
+                      {q.part === "PART_3_SHORT_ANSWER" ? (
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <label className="text-[12.5px] font-bold text-[#7C5725]">
+                            Đáp số chuẩn:
+                          </label>
+                          <input
+                            type="text"
+                            value={q.correctAnswer}
+                            onChange={(e) =>
+                              updateDraft(q.tempId, (prev) => ({
+                                ...prev,
+                                correctAnswer: e.target.value,
+                              }))
+                            }
+                            placeholder="Nhập số (vd: 13 hoặc 0.78)"
+                            className={`w-52 rounded-xl border px-3 py-1.5 text-[13.5px] font-bold ${
+                              q.correctAnswer.trim()
+                                ? "border-emerald-300 bg-emerald-50/70 text-emerald-900"
+                                : "border-amber-300 bg-amber-50 text-amber-900"
+                            }`}
+                          />
+                        </div>
+                      ) : null}
+
+                      {/* Explanation when editing */}
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={q.explanation}
+                          onChange={(e) =>
+                            updateDraft(q.tempId, (prev) => ({
+                              ...prev,
+                              explanation: e.target.value,
+                            }))
+                          }
+                          placeholder="Lời giải chi tiết của Cô (tùy chọn — có thể bổ sung sau)"
+                          className="mt-2.5 w-full rounded-xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-3 py-1.5 text-[12.5px]"
+                        />
+                      ) : q.explanation ? (
+                        <p className="mt-2 text-[12px] font-medium text-[#593D46]">
+                          <strong className="text-[#7C5725]">Lời giải:</strong>{" "}
+                          <ChemText text={q.explanation} />
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] px-6 py-4">
+              <button
+                type="button"
+                onClick={() => setStep("PASTE")}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-4 py-2 text-[13px] font-bold text-[#593D46] hover:bg-[#FCEEF2]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Quay lại dán lại</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={importing || drafts.length === 0}
+                onClick={() => void handleSaveImported()}
+                className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54] disabled:opacity-50"
+              >
+                <FileUp className="h-4 w-4" />
+                <span>
+                  {importing
+                    ? "Đang lưu bộ đề..."
+                    : !quizId || targetMode === "CREATE_NEW"
+                      ? `Tạo bộ đề mới & Lưu ${drafts.length} câu`
+                      : `Lưu ${drafts.length} câu vào đề`}
+                </span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

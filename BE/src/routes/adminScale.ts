@@ -764,6 +764,76 @@ adminScaleRouter.post("/quizzes/:id/import-text", async (req, res) => {
   }
 });
 
+const bulkQuestionsSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        part: z.nativeEnum(QuizPart),
+        prompt: z.string().trim().min(2),
+        optionsJson: z.unknown().optional(),
+        correctAnswer: z.string().trim().nullable().optional(),
+        explanation: z.string().trim().nullable().optional(),
+        points: z.number().min(0.1).max(10).default(0.25),
+      }),
+    )
+    .min(1)
+    .max(120),
+});
+
+/**
+ * POST /api/admin/quizzes/:id/bulk-questions
+ * Lưu hàng loạt câu hỏi đã được xem trước & điền đáp án từ trình Dán PDF/Word thông minh.
+ */
+adminScaleRouter.post("/quizzes/:id/bulk-questions", async (req, res) => {
+  try {
+    const parsed = bulkQuestionsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: "Danh sách câu hỏi xem trước chưa hợp lệ.",
+      });
+      return;
+    }
+
+    const quiz = await prisma.practiceQuiz.findUnique({
+      where: { id: String(req.params.id) },
+      select: { id: true },
+    });
+    if (!quiz) {
+      res.status(404).json({ message: "Không tìm thấy bộ đề đích." });
+      return;
+    }
+
+    const existingCount = await prisma.quizQuestion.count({
+      where: { quizId: quiz.id },
+    });
+
+    const created = await prisma.$transaction(
+      parsed.data.questions.map((d, i) =>
+        prisma.quizQuestion.create({
+          data: {
+            quizId: quiz.id,
+            part: d.part,
+            sortOrder: existingCount + i + 1,
+            prompt: d.prompt,
+            optionsJson: (d.optionsJson ?? undefined) as object | undefined,
+            correctAnswer: d.correctAnswer || null,
+            explanation: d.explanation || null,
+            points: d.points,
+          },
+        }),
+      ),
+    );
+
+    res.status(201).json({
+      importedCount: created.length,
+      questions: created,
+    });
+  } catch (err) {
+    console.error("POST /admin/quizzes/:id/bulk-questions error:", err);
+    res.status(500).json({ message: "Lỗi khi lưu danh sách câu hỏi." });
+  }
+});
+
 /* =========================================================
    7. TẠO HÀNG LOẠT PHIẾU BÁO CÁO PHỤ HUYNH CHO CẢ LỚP
    POST /api/admin/reports/bulk
