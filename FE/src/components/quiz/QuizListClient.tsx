@@ -33,16 +33,36 @@ const GRADE_LABELS: Record<QuizSummaryItem["grade"], string> = {
   KHTN: "KHTN 9",
 };
 
+interface RecentQuizAttemptItem {
+  id: string;
+  quizId: string;
+  quizTitle: string;
+  quizSlug: string;
+  score: number;
+  maxScore: number;
+  durationSec: number;
+  submittedAt: string;
+}
+
 export function QuizListClient() {
   const [quizzes, setQuizzes] = useState<QuizSummaryItem[]>(FALLBACK_QUIZZES);
+  const [recentAttempts, setRecentAttempts] = useState<RecentQuizAttemptItem[]>(
+    [],
+  );
   const [grade, setGrade] = useState<GradeFilter>("ALL");
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ quizzes: QuizSummaryItem[] }>("/api/quizzes")
+    apiFetch<{
+      quizzes: QuizSummaryItem[];
+      recentAttempts?: RecentQuizAttemptItem[];
+    }>("/api/quizzes")
       .then((res) => {
-        if (!active || !res.quizzes || res.quizzes.length === 0) return;
-        setQuizzes(res.quizzes);
+        if (!active) return;
+        if (res.quizzes && res.quizzes.length > 0) setQuizzes(res.quizzes);
+        if (Array.isArray(res.recentAttempts)) {
+          setRecentAttempts(res.recentAttempts);
+        }
       })
       .catch(() => {
         // Fallback giữ bộ đề mẫu chuẩn 3 phần khi BE chưa bật
@@ -193,6 +213,64 @@ export function QuizListClient() {
             ))}
           </div>
         )}
+
+        {/* Recent Attempt History with Direct Detailed Review Links */}
+        {recentAttempts.length > 0 ? (
+          <div className="editorial-card mt-8 rounded-[22px] bg-[#FFFDFB] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(190,75,102,0.12)] pb-3">
+              <h2 className="flex items-center gap-2 font-serif text-[20px] font-bold text-[#3B232B]">
+                <Award className="h-5 w-5 text-[#C89F65]" aria-hidden="true" />
+                <span>Lịch sử bài đã nộp gần đây ({recentAttempts.length})</span>
+              </h2>
+              <span className="text-[12.5px] font-semibold text-[#8C5A68]">
+                Bấm vào từng lần làm để xem lại câu sai &amp; lời giải chi tiết
+              </span>
+            </div>
+            <ul className="mt-3 divide-y divide-[rgba(190,75,102,0.1)]">
+              {recentAttempts.slice(0, 6).map((att) => {
+                const d = new Date(att.submittedAt);
+                const dateStr = Number.isNaN(d.getTime())
+                  ? ""
+                  : `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} · ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                return (
+                  <li
+                    key={att.id}
+                    className="flex flex-wrap items-center justify-between gap-2.5 py-3 text-[13.5px]"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#3B232B]">{att.quizTitle}</p>
+                      <p className="text-[12px] font-medium text-[#593D46]">
+                        Nộp lúc {dateStr}
+                        {att.durationSec > 0
+                          ? ` · ${Math.max(1, Math.round(att.durationSec / 60))} phút`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-[12.5px] font-bold ${
+                          att.score >= 8
+                            ? "bg-emerald-50 text-emerald-700"
+                            : att.score >= 5
+                              ? "bg-[#FAF3E3] text-[#7C5725]"
+                              : "bg-rose-50 text-[#A63A54]"
+                        }`}
+                      >
+                        {att.score}/{att.maxScore}đ
+                      </span>
+                      <Link
+                        href={`/luyen-de/${att.quizSlug}?attempt=${att.id}`}
+                        className="rounded-lg border border-[rgba(190,75,102,0.25)] bg-[#FCEEF2] px-3 py-1 text-[12.5px] font-bold text-[#A63A54] hover:bg-[#BE4B66] hover:text-white"
+                      >
+                        Xem lại chi tiết →
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
       </section>
     </main>
   );

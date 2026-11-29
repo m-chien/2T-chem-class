@@ -3,15 +3,21 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Copy,
   ExternalLink,
   FileHeart,
+  GripVertical,
   ImagePlus,
   MessageCircle,
+  Pencil,
   Plus,
+  Save,
+  Search,
   Send,
   Sparkles,
   Trash2,
@@ -85,7 +91,11 @@ export interface AdminQuizItem {
     part: "PART_1_MCQ" | "PART_2_TRUE_FALSE" | "PART_3_SHORT_ANSWER";
     sortOrder: number;
     prompt: string;
+    imageUrl?: string | null;
+    optionsJson?: unknown;
     correctAnswer?: string | null;
+    explanation?: string | null;
+    explanationImageUrl?: string | null;
     points: number;
   }>;
 }
@@ -380,6 +390,26 @@ export function AdminQuestionsTab({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyImages, setReplyImages] = useState<Record<string, string>>({});
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [qaFilter, setQaFilter] = useState<"ALL" | "UNANSWERED" | "ANSWERED">(
+    "ALL",
+  );
+  const [qaQuery, setQaQuery] = useState("");
+
+  const unansweredCount = questions.filter((q) => !q.teacherReply).length;
+  const answeredCount = questions.length - unansweredCount;
+  const visibleQuestions = questions.filter((q) => {
+    if (qaFilter === "UNANSWERED" && q.teacherReply) return false;
+    if (qaFilter === "ANSWERED" && !q.teacherReply) return false;
+    const term = qaQuery.trim().toLowerCase();
+    if (!term) return true;
+    return (
+      q.content.toLowerCase().includes(term) ||
+      q.user.fullName.toLowerCase().includes(term) ||
+      q.user.username.toLowerCase().includes(term) ||
+      q.lesson.title.toLowerCase().includes(term) ||
+      q.lesson.chapter.course.title.toLowerCase().includes(term)
+    );
+  });
 
   async function handleUploadReplyImage(qId: string, file?: File) {
     if (!file) return;
@@ -456,14 +486,56 @@ export function AdminQuestionsTab({
 
   return (
     <section className="mt-6 space-y-4">
-      {questions.length === 0 ? (
+      {/* Filter & Search Bar for Q&A Inbox */}
+      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "ALL", label: `Tất cả (${questions.length})` },
+              { id: "UNANSWERED", label: `Chưa trả lời (${unansweredCount})` },
+              { id: "ANSWERED", label: `Đã trả lời (${answeredCount})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setQaFilter(tab.id)}
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
+                qaFilter === tab.id
+                  ? "bg-[#3B232B] text-[#FFFDFB]"
+                  : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A63A54]"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={qaQuery}
+            onChange={(e) => setQaQuery(e.target.value)}
+            placeholder="Tìm theo tên HS, bài học, nội dung..."
+            className="w-full rounded-full border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] py-2 pr-4 pl-10 text-[13.5px] font-medium text-[#3B232B] placeholder:text-[#8C5A68]"
+          />
+        </div>
+      </div>
+
+      {visibleQuestions.length === 0 ? (
         <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-10 text-center">
           <p className="text-[16px] font-bold text-[#3B232B]">
-            Chưa có câu hỏi bài tập nào từ học sinh.
+            {questions.length === 0
+              ? "Chưa có câu hỏi bài tập nào từ học sinh."
+              : "Không tìm thấy câu hỏi nào khớp bộ lọc hiện tại."}
           </p>
         </div>
       ) : (
-        questions.map((q) => {
+        visibleQuestions.map((q) => {
           const isAnswered = Boolean(q.teacherReply);
           const draft =
             replyDrafts[q.id] !== undefined
@@ -617,13 +689,22 @@ export function AdminQuizzesTab({
     useState<Exclude<GradeFilter, "ALL">>("GRADE_12");
   const [quizDuration, setQuizDuration] = useState(20);
 
-  // Add Question form
+  // Add / Edit Question form
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
+    null,
+  );
   const [qPart, setQPart] = useState<
     "PART_1_MCQ" | "PART_2_TRUE_FALSE" | "PART_3_SHORT_ANSWER"
   >("PART_1_MCQ");
   const [qPrompt, setQPrompt] = useState("");
+  const [qImageUrl, setQImageUrl] = useState("");
   const [qExplanation, setQExplanation] = useState("");
+  const [qExplanationImageUrl, setQExplanationImageUrl] = useState("");
+  const [uploadingField, setUploadingField] = useState<
+    "prompt" | "explanation" | null
+  >(null);
   const [qPoints, setQPoints] = useState(1);
+  const [dragQuestionId, setDragQuestionId] = useState<string | null>(null);
 
   // Part 1 fields
   const [optA, setOptA] = useState("");
@@ -643,6 +724,136 @@ export function AdminQuizzesTab({
   // Part 3 field
   const [shortAnswer, setShortAnswer] = useState("");
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+
+  function resetQuestionForm() {
+    setEditingQuestionId(null);
+    setQPrompt("");
+    setQImageUrl("");
+    setQExplanation("");
+    setQExplanationImageUrl("");
+    setOptA("");
+    setOptB("");
+    setOptC("");
+    setOptD("");
+    setCorrectMcq("A");
+    setShortAnswer("");
+    setTfItems([
+      { key: "a", text: "", isTrue: true },
+      { key: "b", text: "", isTrue: true },
+      { key: "c", text: "", isTrue: false },
+      { key: "d", text: "", isTrue: true },
+    ]);
+  }
+
+  function startEditQuestion(q: AdminQuizItem["questions"][number]) {
+    setEditingQuestionId(q.id);
+    setQPart(q.part);
+    setQPrompt(q.prompt || "");
+    setQImageUrl(q.imageUrl || "");
+    setQExplanation(q.explanation || "");
+    setQExplanationImageUrl(q.explanationImageUrl || "");
+    setQPoints(q.points || 1);
+
+    if (q.part === "PART_1_MCQ") {
+      const opts = Array.isArray(q.optionsJson)
+        ? (q.optionsJson as Array<{ key?: string; text?: string }>)
+        : [];
+      setOptA(opts.find((o) => o.key === "A")?.text || opts[0]?.text || "");
+      setOptB(opts.find((o) => o.key === "B")?.text || opts[1]?.text || "");
+      setOptC(opts.find((o) => o.key === "C")?.text || opts[2]?.text || "");
+      setOptD(opts.find((o) => o.key === "D")?.text || opts[3]?.text || "");
+      setCorrectMcq((q.correctAnswer || "A").toUpperCase());
+    } else if (q.part === "PART_2_TRUE_FALSE") {
+      const opts = Array.isArray(q.optionsJson)
+        ? (q.optionsJson as Array<{ key?: string; text?: string; isTrue?: boolean }>)
+        : [];
+      setTfItems(
+        ["a", "b", "c", "d"].map((k, idx) => {
+          const found = opts.find((o) => o.key === k) || opts[idx];
+          return {
+            key: k,
+            text: found?.text || "",
+            isTrue: found ? Boolean(found.isTrue) : idx !== 2,
+          };
+        }),
+      );
+    } else {
+      setShortAnswer(q.correctAnswer || "");
+    }
+    const formEl = document.getElementById("admin-quiz-question-form");
+    if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function handleUploadQuizImage(
+    target: "prompt" | "explanation",
+    file?: File,
+  ) {
+    if (!file) return;
+    setUploadingField(target);
+    try {
+      const up = await uploadAdminMedia(file);
+      if (target === "prompt") setQImageUrl(up.url);
+      else setQExplanationImageUrl(up.url);
+      showToast("Đã tải ảnh minh họa lên máy chủ!");
+    } catch {
+      showToast("Không thể tải ảnh lúc này.");
+    } finally {
+      setUploadingField(null);
+    }
+  }
+
+  async function persistQuestionOrder(
+    quizId: string,
+    nextQuestions: AdminQuizItem["questions"],
+  ) {
+    onChangeQuizzes(
+      quizzes.map((qz) =>
+        qz.id === quizId
+          ? {
+              ...qz,
+              questions: nextQuestions.map((q, idx) => ({
+                ...q,
+                sortOrder: idx + 1,
+              })),
+            }
+          : qz,
+      ),
+    );
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/quizzes/${quizId}/questions/reorder`, {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds: nextQuestions.map((q) => q.id) }),
+        });
+        showToast("Đã lưu thứ tự câu hỏi mới!");
+      } catch {
+        showToast("Lỗi lưu thứ tự câu hỏi.");
+      }
+    }
+  }
+
+  function handleDropQuestion(targetId: string) {
+    if (!activeQuiz || !dragQuestionId || dragQuestionId === targetId) return;
+    const list = [...activeQuiz.questions];
+    const fromIdx = list.findIndex((q) => q.id === dragQuestionId);
+    const toIdx = list.findIndex((q) => q.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    setDragQuestionId(null);
+    void persistQuestionOrder(activeQuiz.id, list);
+  }
+
+  function moveQuestionByOffset(questionId: string, delta: -1 | 1) {
+    if (!activeQuiz) return;
+    const list = [...activeQuiz.questions];
+    const idx = list.findIndex((q) => q.id === questionId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return;
+    const [moved] = list.splice(idx, 1);
+    list.splice(targetIdx, 0, moved);
+    void persistQuestionOrder(activeQuiz.id, list);
+  }
 
   async function handleCreateQuiz(e: React.FormEvent) {
     e.preventDefault();
@@ -716,17 +927,50 @@ export function AdminQuizzesTab({
 
     if (backendConnected) {
       try {
+        const payload = {
+          part: qPart,
+          prompt: qPrompt.trim(),
+          imageUrl: qImageUrl.trim(),
+          optionsJson,
+          correctAnswer,
+          explanation: qExplanation.trim(),
+          explanationImageUrl: qExplanationImageUrl.trim(),
+          points: Number(qPoints) || 1,
+        };
+
+        if (editingQuestionId) {
+          const res = await apiFetch<{
+            question: AdminQuizItem["questions"][number];
+          }>(`/api/admin/quiz-questions/${editingQuestionId}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+          onChangeQuizzes(
+            quizzes.map((qz) =>
+              qz.id === activeQuiz.id
+                ? {
+                    ...qz,
+                    questions: qz.questions.map((item) =>
+                      item.id === editingQuestionId ? res.question : item,
+                    ),
+                  }
+                : qz,
+            ),
+          );
+          resetQuestionForm();
+          showToast("Đã lưu cập nhật câu hỏi!");
+          return;
+        }
+
         const res = await apiFetch<{
           question: AdminQuizItem["questions"][number];
         }>(`/api/admin/quizzes/${activeQuiz.id}/questions`, {
           method: "POST",
           body: JSON.stringify({
-            part: qPart,
-            prompt: qPrompt.trim(),
-            optionsJson,
-            correctAnswer,
+            ...payload,
+            imageUrl: qImageUrl.trim() || undefined,
             explanation: qExplanation.trim() || undefined,
-            points: Number(qPoints) || 1,
+            explanationImageUrl: qExplanationImageUrl.trim() || undefined,
           }),
         });
         onChangeQuizzes(
@@ -736,22 +980,10 @@ export function AdminQuizzesTab({
               : qz,
           ),
         );
-        setQPrompt("");
-        setQExplanation("");
-        setOptA("");
-        setOptB("");
-        setOptC("");
-        setOptD("");
-        setShortAnswer("");
-        setTfItems([
-          { key: "a", text: "", isTrue: true },
-          { key: "b", text: "", isTrue: true },
-          { key: "c", text: "", isTrue: false },
-          { key: "d", text: "", isTrue: true },
-        ]);
+        resetQuestionForm();
         showToast("Đã thêm câu hỏi vào đề luyện!");
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "Lỗi thêm câu hỏi.");
+        showToast(err instanceof Error ? err.message : "Lỗi lưu câu hỏi.");
       }
     }
   }
@@ -882,21 +1114,39 @@ export function AdminQuizzesTab({
         {activeQuiz ? (
           <>
             <form
+              id="admin-quiz-question-form"
               onSubmit={handleAddQuestion}
-              className="editorial-card space-y-4 rounded-2xl bg-[#FFFDFB] p-6"
+              className={`editorial-card space-y-4 rounded-2xl p-6 ${
+                editingQuestionId
+                  ? "border-2 border-[#BE4B66] bg-[#FDF2F5]/40"
+                  : "bg-[#FFFDFB]"
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-sans text-[17px] font-bold text-[#3B232B]">
-                  + Thêm câu hỏi cho: {activeQuiz.title}
+                  {editingQuestionId
+                    ? `Đang sửa câu hỏi · ${activeQuiz.title}`
+                    : `+ Thêm câu hỏi cho: ${activeQuiz.title}`}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setBulkImportOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Nhập nhanh từ Word / Text</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {editingQuestionId ? (
+                    <button
+                      type="button"
+                      onClick={resetQuestionForm}
+                      className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.25)] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#593D46]"
+                    >
+                      Hủy sửa
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setBulkImportOpen(true)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Nhập nhanh từ Word / Text</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -947,6 +1197,48 @@ export function AdminQuizzesTab({
                   <ChemText text={qPrompt} />
                 </div>
               ) : null}
+
+              {/* Upload Question Illustration Image */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.24)] bg-[#FCF9F7] px-3 py-1.5 text-[12.5px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>
+                    {uploadingField === "prompt"
+                      ? "Đang tải ảnh đề..."
+                      : qImageUrl
+                        ? "Đổi ảnh minh họa đề bài"
+                        : "Ảnh minh họa đề bài (đồ thị/thí nghiệm)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleUploadQuizImage("prompt", e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {qImageUrl ? (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={qImageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[12px] font-bold text-emerald-700 hover:underline"
+                    >
+                      ✓ Xem ảnh đề
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setQImageUrl("")}
+                      className="cursor-pointer text-[12px] font-bold text-[#A63A54] hover:underline"
+                    >
+                      Gỡ
+                    </button>
+                  </div>
+                ) : null}
+              </div>
 
               {qPart === "PART_1_MCQ" ? (
                 <div className="space-y-2.5">
@@ -1061,47 +1353,175 @@ export function AdminQuizzesTab({
                 className="w-full rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/45 px-3.5 py-2.5 text-[13.5px] font-medium text-[#3B232B]"
               />
 
-              <button
-                type="submit"
-                className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Lưu câu hỏi vào đề</span>
-              </button>
+              {/* Upload Explanation Solution Image */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.5)] bg-[#FAF3E3] px-3 py-1.5 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>
+                    {uploadingField === "explanation"
+                      ? "Đang tải ảnh lời giải..."
+                      : qExplanationImageUrl
+                        ? "Đổi ảnh lời giải tay"
+                        : "Đính kèm ảnh lời giải tay"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleUploadQuizImage(
+                        "explanation",
+                        e.target.files?.[0],
+                      );
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {qExplanationImageUrl ? (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={qExplanationImageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[12px] font-bold text-emerald-700 hover:underline"
+                    >
+                      ✓ Xem ảnh lời giải
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setQExplanationImageUrl("")}
+                      className="cursor-pointer text-[12px] font-bold text-[#A63A54] hover:underline"
+                    >
+                      Gỡ
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+                >
+                  {editingQuestionId ? (
+                    <>
+                      <Save className="h-4 w-4" />
+                      <span>Lưu cập nhật câu hỏi</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" />
+                      <span>Lưu câu hỏi vào đề</span>
+                    </>
+                  )}
+                </button>
+                {editingQuestionId ? (
+                  <button
+                    type="button"
+                    onClick={resetQuestionForm}
+                    className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] bg-white px-4 py-2.5 text-[13.5px] font-bold text-[#593D46]"
+                  >
+                    Hủy sửa
+                  </button>
+                ) : null}
+              </div>
             </form>
 
             <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-5">
-              <p className="text-[14.5px] font-bold text-[#3B232B]">
-                Danh sách câu hỏi hiện có ({activeQuiz.questions.length})
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[14.5px] font-bold text-[#3B232B]">
+                  Danh sách câu hỏi hiện có ({activeQuiz.questions.length})
+                </p>
+                <span className="text-[12px] font-medium text-[#8C5A68]">
+                  Kéo-thả biểu tượng ⋮⋮ hoặc bấm ↑/↓ để đổi thứ tự
+                </span>
+              </div>
               <ul className="mt-3 divide-y divide-[rgba(190,75,102,0.12)]">
                 {activeQuiz.questions.map((q, idx) => (
                   <li
                     key={q.id}
-                    className="flex items-start justify-between gap-3 py-3 text-[13.5px]"
+                    draggable
+                    onDragStart={() => setDragQuestionId(q.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDropQuestion(q.id)}
+                    onDragEnd={() => setDragQuestionId(null)}
+                    className={`flex items-start justify-between gap-2.5 py-3 text-[13.5px] transition-colors ${
+                      dragQuestionId === q.id
+                        ? "rounded-xl bg-[#FCEEF2]/60 opacity-75"
+                        : ""
+                    }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <span className="rounded-full bg-[#FCEEF2] px-2 py-0.5 text-[11px] font-bold text-[#A63A54]">
-                        {q.part === "PART_1_MCQ"
-                          ? "Phần I · TN"
-                          : q.part === "PART_2_TRUE_FALSE"
-                            ? "Phần II · Đ/S"
-                            : "Phần III · Trả lời ngắn"}
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <span
+                        title="Kéo để sắp xếp thứ tự"
+                        className="mt-1 cursor-grab text-[#8C5A68] hover:text-[#BE4B66]"
+                      >
+                        <GripVertical className="h-4 w-4" />
                       </span>
-                      <p className="mt-1 font-semibold text-[#3B232B]">
-                        {idx + 1}. <ChemText text={q.prompt} />
-                      </p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-[#FCEEF2] px-2 py-0.5 text-[11px] font-bold text-[#A63A54]">
+                            {q.part === "PART_1_MCQ"
+                              ? "Phần I · TN"
+                              : q.part === "PART_2_TRUE_FALSE"
+                                ? "Phần II · Đ/S"
+                                : "Phần III · Trả lời ngắn"}
+                          </span>
+                          {q.imageUrl ? (
+                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold text-sky-700">
+                              Có ảnh đề
+                            </span>
+                          ) : null}
+                          {q.explanationImageUrl ? (
+                            <span className="rounded-full bg-[#FAF3E3] px-2 py-0.5 text-[10.5px] font-bold text-[#7C5725]">
+                              Có ảnh giải
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 font-semibold text-[#3B232B]">
+                          {idx + 1}. <ChemText text={q.prompt} />
+                        </p>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleDeleteQuestion(activeQuiz.id, q.id)
-                      }
-                      className="cursor-pointer rounded-lg p-1.5 text-[#A63A54] hover:bg-rose-50"
-                      aria-label="Xóa câu hỏi"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveQuestionByOffset(q.id, -1)}
+                        className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                        title="Chuyển lên"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === activeQuiz.questions.length - 1}
+                        onClick={() => moveQuestionByOffset(q.id, 1)}
+                        className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                        title="Chuyển xuống"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEditQuestion(q)}
+                        className="cursor-pointer rounded-lg p-1.5 text-[#593D46] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
+                        title="Sửa câu hỏi"
+                        aria-label="Sửa câu hỏi"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDeleteQuestion(activeQuiz.id, q.id)
+                        }
+                        className="cursor-pointer rounded-lg p-1.5 text-[#A63A54] hover:bg-rose-50"
+                        aria-label="Xóa câu hỏi"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

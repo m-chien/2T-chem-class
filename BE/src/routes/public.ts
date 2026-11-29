@@ -182,6 +182,37 @@ publicRouter.get("/reports/:token", async (req, res) => {
       return;
     }
 
+    const rawSnap = (report.snapshotJson || {}) as Record<string, unknown>;
+    let monthlyTrend = Array.isArray(rawSnap.monthlyTrend)
+      ? rawSnap.monthlyTrend
+      : null;
+
+    if (!monthlyTrend) {
+      // Tính biểu đồ tiến bộ theo tháng từ lịch sử QuizAttempt cho các phiếu cũ chưa có monthlyTrend
+      const allAttempts = await prisma.quizAttempt.findMany({
+        where: { userId: report.userId },
+        orderBy: { submittedAt: "asc" },
+        select: { score: true, submittedAt: true },
+        take: 100,
+      });
+      const byMonth = new Map<string, { sum: number; count: number }>();
+      for (const a of allAttempts) {
+        const d = a.submittedAt;
+        const label = `T${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`;
+        const entry = byMonth.get(label) || { sum: 0, count: 0 };
+        entry.sum += a.score;
+        entry.count += 1;
+        byMonth.set(label, entry);
+      }
+      monthlyTrend = Array.from(byMonth.entries())
+        .slice(-6)
+        .map(([month, v]) => ({
+          month,
+          avgScore: Math.round((v.sum / v.count) * 100) / 100,
+          attempts: v.count,
+        }));
+    }
+
     res.json({
       report: {
         id: report.id,
@@ -190,7 +221,10 @@ publicRouter.get("/reports/:token", async (req, res) => {
         teacherComment: report.teacherComment,
         attendanceNote: report.attendanceNote,
         targetGoal: report.targetGoal,
-        snapshot: report.snapshotJson,
+        snapshot: {
+          ...rawSnap,
+          monthlyTrend,
+        },
         createdAt: report.createdAt,
         student: report.user,
       },

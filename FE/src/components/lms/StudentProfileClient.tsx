@@ -266,6 +266,22 @@ export function StudentProfileClient() {
     }
   }
 
+  async function handleCancelOrder(orderCode: string) {
+    try {
+      const res = await apiFetch<{ message?: string }>(
+        `/api/payments/orders/${encodeURIComponent(orderCode)}/cancel`,
+        { method: "POST" },
+      );
+      showFeedback("success", res.message || `Đã hủy đơn ${orderCode}.`);
+      await loadProfile();
+    } catch (err) {
+      showFeedback(
+        "error",
+        err instanceof Error ? err.message : "Không thể hủy đơn lúc này.",
+      );
+    }
+  }
+
   async function handleRedeemVoucher(e: React.FormEvent) {
     e.preventDefault();
     const code = voucherCode.trim().toUpperCase();
@@ -685,7 +701,7 @@ export function StudentProfileClient() {
                     >
                       <div className="min-w-0">
                         <Link
-                          href={`/luyen-de/${att.quizSlug}`}
+                          href={`/luyen-de/${att.quizSlug}?attempt=${att.id}`}
                           className="font-bold text-[#3B232B] hover:text-[#BE4B66]"
                         >
                           {att.quizTitle}
@@ -697,17 +713,25 @@ export function StudentProfileClient() {
                             : ""}
                         </p>
                       </div>
-                      <span
-                        className={`rounded-full px-3 py-1 font-mono text-[13px] font-bold ${
-                          att.score >= 8
-                            ? "bg-emerald-50 text-emerald-700"
-                            : att.score >= 5
-                              ? "bg-[#FAF3E3] text-[#7C5725]"
-                              : "bg-rose-50 text-[#A63A54]"
-                        }`}
-                      >
-                        {att.score}/{att.maxScore}đ
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-3 py-1 font-mono text-[13px] font-bold ${
+                            att.score >= 8
+                              ? "bg-emerald-50 text-emerald-700"
+                              : att.score >= 5
+                                ? "bg-[#FAF3E3] text-[#7C5725]"
+                                : "bg-rose-50 text-[#A63A54]"
+                          }`}
+                        >
+                          {att.score}/{att.maxScore}đ
+                        </span>
+                        <Link
+                          href={`/luyen-de/${att.quizSlug}?attempt=${att.id}`}
+                          className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FCEEF2] px-2.5 py-1 text-[12px] font-bold text-[#A63A54] hover:bg-[#BE4B66] hover:text-white"
+                        >
+                          Xem lại
+                        </Link>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -751,7 +775,7 @@ export function StudentProfileClient() {
                           Gói +{ord.durationDays} ngày · Tạo lúc {fmtDateTime(ord.createdAt)}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2">
                         <span className="font-mono text-[14px] font-bold text-[#3B232B]">
                           {ord.amount.toLocaleString("vi-VN")}đ
                         </span>
@@ -768,8 +792,19 @@ export function StudentProfileClient() {
                             ? "Đã thanh toán"
                             : ord.status === "PENDING"
                               ? "Chờ xác nhận"
-                              : "Đã hủy"}
+                              : ord.status === "EXPIRED"
+                                ? "Hết hạn (24h)"
+                                : "Đã hủy"}
                         </span>
+                        {ord.status === "PENDING" ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelOrder(ord.orderCode)}
+                            className="cursor-pointer rounded-lg border border-rose-200 px-2 py-0.5 text-[11.5px] font-bold text-[#A63A54] hover:bg-rose-50"
+                          >
+                            Hủy
+                          </button>
+                        ) : null}
                       </div>
                     </li>
                   ))}

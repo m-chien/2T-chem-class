@@ -17,7 +17,9 @@ import {
   NotebookPen,
   PlayCircle,
   QrCode,
+  RotateCcw,
   Save,
+  Search,
   Send,
 } from "lucide-react";
 import {
@@ -91,11 +93,37 @@ interface ClassroomApiResponse {
   };
   completedLessonIds: string[];
   personalNotesMap: Record<string, string>;
+  watchedSecMap?: Record<string, number>;
   watermark: {
     fullName: string;
     phone: string;
     username: string;
   };
+}
+
+const WATCHED_STORAGE_KEY = "2tchem_watched_sec_v1";
+
+function formatClockMmSs(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function parseTimestampToSec(raw?: string | null): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[^\d:]/g, "");
+  if (!cleaned) return null;
+  const parts = cleaned.split(":").map((n) => Number(n));
+  if (parts.some((n) => Number.isNaN(n))) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 1 && parts[0] > 0) return parts[0] * 60;
+  return null;
 }
 
 export function CourseClassroomClient({
@@ -143,6 +171,13 @@ export function CourseClassroomClient({
   ]);
   const [activeTab, setActiveTab] = useState<LessonTab>("summary");
   const [notesMap, setNotesMap] = useState<Record<string, string>>({});
+  const [watchedSecMap, setWatchedSecMap] = useState<Record<string, number>>({});
+  const [seekRequest, setSeekRequest] = useState<{
+    sec: number;
+    nonce: number;
+  } | null>(null);
+  const [lessonSearch, setLessonSearch] = useState("");
+  const [qaOnlyMine, setQaOnlyMine] = useState(false);
   const [noteSavedToast, setNoteSavedToast] = useState(false);
   const [pdfNotice, setPdfNotice] = useState(false);
 
@@ -223,6 +258,9 @@ export function CourseClassroomClient({
         setIsPreviewOnly(Boolean(data.course.isPreviewOnly));
         setCompletedIds(data.completedLessonIds);
         setNotesMap(data.personalNotesMap);
+        if (data.watchedSecMap) {
+          setWatchedSecMap(data.watchedSecMap);
+        }
         setOpenChapters(
           Object.fromEntries(mappedCourse.chapters.map((ch) => [ch.id, true])),
         );
@@ -289,6 +327,10 @@ export function CourseClassroomClient({
           const savedNotes = localStorage.getItem(DEMO_NOTES_STORAGE_KEY);
           if (savedNotes) {
             setNotesMap(JSON.parse(savedNotes) as Record<string, string>);
+          }
+          const savedWatched = localStorage.getItem(WATCHED_STORAGE_KEY);
+          if (savedWatched) {
+            setWatchedSecMap(JSON.parse(savedWatched) as Record<string, number>);
           }
         } catch {
           // Ignore storage restrictions
@@ -625,6 +667,54 @@ export function CourseClassroomClient({
     setOpenChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
   }
 
+  function handleSaveWatchedSec(sec: number) {
+    if (!activeLesson || activeLesson.isLocked || sec < 5) return;
+    setWatchedSecMap((prev) => {
+      const next = { ...prev, [activeLesson.id]: sec };
+      try {
+        localStorage.setItem(WATCHED_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    if (isLiveMode) {
+      void apiFetch(
+        `/api/student/lessons/${encodeURIComponent(activeLesson.id)}/progress`,
+        {
+          method: "POST",
+          body: JSON.stringify({ watchedSec: sec }),
+        },
+      ).catch(() => null);
+    }
+  }
+
+  function jumpToVideoSecond(sec: number) {
+    setSeekRequest({ sec, nonce: Date.now() });
+    const el = document.getElementById("classroom-player");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  const savedSecForActive = watchedSecMap[activeLesson.id] ?? 0;
+  const visibleQaList = qaOnlyMine
+    ? qaList.filter((item) => item.user.id === session.id)
+    : qaList;
+  const normalizedLessonQuery = lessonSearch.trim().toLowerCase();
+  const filteredChapters = course.chapters
+    .map((ch) => ({
+      ...ch,
+      lessons: normalizedLessonQuery
+        ? ch.lessons.filter(
+            (ls) =>
+              ls.title.toLowerCase().includes(normalizedLessonQuery) ||
+              ch.title.toLowerCase().includes(normalizedLessonQuery),
+          )
+        : ch.lessons,
+    }))
+    .filter((ch) => !normalizedLessonQuery || ch.lessons.length > 0);
+
   return (
     <div className="min-h-screen bg-[#FCF9F7] font-sans">
       <PortalHeader session={session} />
@@ -672,7 +762,7 @@ export function CourseClassroomClient({
         {/* MAIN 8 : 4 THEATER CLASSROOM LAYOUT */}
         <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
           {/* LEFT STAGE (8 cols): Watermarked Video Player + Lesson Details */}
-          <div className="lg:col-span-8">
+          <div id="classroom-player" className="scroll-mt-24 lg:col-span-8">
             {activeLesson.isLocked ? (
               <div className="flex aspect-video w-full flex-col items-center justify-center rounded-[22px] border border-[rgba(190,75,102,0.22)] bg-gradient-to-br from-[#2B171E] via-[#1C1216] to-[#26161C] p-6 text-center text-[#FFFDFB] shadow-[0_18px_44px_-16px_rgba(59,35,43,0.3)]">
                 <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-[#FAF3E3]">
@@ -705,11 +795,36 @@ export function CourseClassroomClient({
                 </div>
               </div>
             ) : (
-              <BunnyWatermarkPlayer
-                lesson={activeLesson}
-                student={session}
-                bunnyEmbedUrl={activeLesson.embedUrl ?? undefined}
-              />
+              <>
+                <BunnyWatermarkPlayer
+                  lesson={activeLesson}
+                  student={session}
+                  bunnyEmbedUrl={activeLesson.embedUrl ?? undefined}
+                  initialSec={savedSecForActive}
+                  seekRequest={seekRequest}
+                  onSaveProgressSec={handleSaveWatchedSec}
+                />
+                {savedSecForActive >= 5 ? (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(200,159,101,0.45)] bg-[#FAF3E3]/70 px-4 py-2.5 text-[13px]">
+                    <span className="font-semibold text-[#593D46]">
+                      Lần trước em đã xem đến mốc{" "}
+                      <strong className="font-mono text-[#A63A54]">
+                        {formatClockMmSs(savedSecForActive)}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => jumpToVideoSecond(savedSecForActive)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#BE4B66] px-3 py-1.5 text-[12.5px] font-bold text-white hover:bg-[#A63A54]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        Tiếp tục từ phút {formatClockMmSs(savedSecForActive)}
+                      </span>
+                    </button>
+                  </div>
+                ) : null}
+              </>
             )}
 
             {/* Lesson Title + Complete Button + Prev/Next */}
@@ -990,14 +1105,49 @@ export function CourseClassroomClient({
                       </form>
                     </div>
 
-                    {/* Q&A Feed for this Lesson */}
+                    {/* Q&A Feed Filter + List for this Lesson */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQaOnlyMine(false)}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-[12.5px] font-bold transition-colors ${
+                            !qaOnlyMine
+                              ? "bg-[#3B232B] text-[#FFFDFB]"
+                              : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
+                          }`}
+                        >
+                          Tất cả câu hỏi lớp ({qaList.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQaOnlyMine(true)}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-[12.5px] font-bold transition-colors ${
+                            qaOnlyMine
+                              ? "bg-[#BE4B66] text-[#FFFDFB]"
+                              : "border border-[rgba(190,75,102,0.2)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FCEEF2]"
+                          }`}
+                        >
+                          Chỉ câu hỏi của em (
+                          {qaList.filter((q) => q.user.id === session.id).length})
+                        </button>
+                      </div>
+                      <span className="text-[12px] font-medium text-[#8C5A68]">
+                        Bấm vào mốc phút để tua thẳng video tới đúng đoạn đó!
+                      </span>
+                    </div>
+
                     <div className="space-y-3.5">
-                      {qaList.length === 0 ? (
+                      {visibleQaList.length === 0 ? (
                         <p className="rounded-xl border border-dashed border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-4 py-4 text-[14px] font-medium text-[#593D46]">
-                          Chưa có câu hỏi nào cho bài giảng này. Em là người đầu tiên đặt câu hỏi nhé!
+                          {qaOnlyMine
+                            ? "Em chưa đặt câu hỏi nào cho bài giảng này."
+                            : "Chưa có câu hỏi nào cho bài giảng này. Em là người đầu tiên đặt câu hỏi nhé!"}
                         </p>
                       ) : (
-                        qaList.map((item) => (
+                        visibleQaList.map((item) => {
+                          const tsSec = parseTimestampToSec(item.videoTimestamp);
+                          return (
                           <div
                             key={item.id}
                             className="rounded-2xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7] p-4"
@@ -1007,9 +1157,21 @@ export function CourseClassroomClient({
                                 {item.user.fullName}
                               </strong>
                               {item.videoTimestamp ? (
-                                <span className="rounded-full bg-[#FCEEF2] px-2 py-0.5 text-[11.5px] font-bold text-[#A63A54]">
-                                  Phút {item.videoTimestamp}
-                                </span>
+                                tsSec !== null && !activeLesson.isLocked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => jumpToVideoSecond(tsSec)}
+                                    title={`Tua video tới phút ${item.videoTimestamp}`}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FCEEF2] px-2.5 py-0.5 text-[11.5px] font-bold text-[#A63A54] transition-colors hover:bg-[#BE4B66] hover:text-white"
+                                  >
+                                    <PlayCircle className="h-3 w-3" aria-hidden="true" />
+                                    <span>Phút {item.videoTimestamp}</span>
+                                  </button>
+                                ) : (
+                                  <span className="rounded-full bg-[#FCEEF2] px-2 py-0.5 text-[11.5px] font-bold text-[#A63A54]">
+                                    Phút {item.videoTimestamp}
+                                  </span>
+                                )
                               ) : null}
                             </div>
                             <p className="mt-1.5 text-[14.5px] leading-relaxed font-medium text-[#3B232B]">
@@ -1061,7 +1223,8 @@ export function CourseClassroomClient({
                               </p>
                             )}
                           </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
 
@@ -1140,11 +1303,31 @@ export function CourseClassroomClient({
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
+                <div className="relative mt-3">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#A63A54]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={lessonSearch}
+                    onChange={(e) => setLessonSearch(e.target.value)}
+                    placeholder="Tìm nhanh bài giảng hoặc chương..."
+                    className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] py-1.5 pr-3 pl-8.5 text-[13px] font-medium text-[#3B232B] placeholder:text-[#8C5A68]"
+                  />
+                </div>
               </div>
 
               <div className="max-h-[68vh] divide-y divide-[rgba(190,75,102,0.12)] overflow-y-auto">
-                {course.chapters.map((chapter) => {
-                  const isOpen = openChapters[chapter.id] ?? true;
+                {filteredChapters.length === 0 ? (
+                  <p className="px-5 py-6 text-center text-[13px] font-medium text-[#593D46]">
+                    Không tìm thấy bài giảng khớp &ldquo;{lessonSearch}&rdquo;.
+                  </p>
+                ) : null}
+                {filteredChapters.map((chapter) => {
+                  const isOpen =
+                    Boolean(normalizedLessonQuery) ||
+                    (openChapters[chapter.id] ?? true);
                   return (
                     <div key={chapter.id}>
                       <button

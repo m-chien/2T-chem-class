@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Award,
   CheckCircle2,
   Clock,
+  History,
   RotateCcw,
+  Save,
   Send,
+  Shuffle,
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -71,6 +75,23 @@ function formatClock(sec: number) {
   const s = sec % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
+
+function seededShuffle<T>(arr: T[], seed: number): T[] {
+  if (!seed) return arr;
+  const copy = [...arr];
+  let s = seed >>> 0;
+  for (let i = copy.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+const QUIZ_DRAFT_PREFIX = "2tchem_quiz_draft_v1_";
+const DISPLAY_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 
 function gradeFallbackLocally(
   fb: FallbackQuizFull,
@@ -194,6 +215,10 @@ function gradeFallbackLocally(
 }
 
 export function QuizRunnerClient({ slug }: { slug: string }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const attemptIdParam = searchParams.get("attempt");
+
   const fallback = useMemo(
     () => FALLBACK_QUIZZES.find((q) => q.slug === slug) ?? null,
     [slug],
@@ -207,9 +232,16 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
   const [remainingSec, setRemainingSec] = useState<number>(
     (fallback?.durationMin || 20) * 60,
   );
+  const [shuffleSeed, setShuffleSeed] = useState<number>(0);
+  const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
+  const [reviewMeta, setReviewMeta] = useState<{
+    submittedAt: string;
+    durationSec: number;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SubmitResultPayload | null>(null);
   const startedAtRef = useRef<number>(Date.now());
+  const draftKey = `${QUIZ_DRAFT_PREFIX}${slug}`;
 
   useEffect(() => {
     let active = true;
@@ -219,9 +251,80 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
       .then((res) => {
         if (!active) return;
         setQuiz(res.quiz);
+        setIsLive(true);
+
+        // Nếu đang xem lại lịch sử 1 lần nộp bài (?attempt=...)
+        if (attemptIdParam) {
+          return apiFetch<{
+            attempt: SubmitResultPayload & {
+              answers: Record<string, unknown>;
+              submittedAt: string;
+              durationSec: number;
+            };
+          }>(`/api/quizzes/attempts/${encodeURIComponent(attemptIdParam)}`)
+            .then((attRes) => {
+              if (!active) return;
+              setAnswers(attRes.attempt.answers || {});
+              setResult({
+                score: attRes.attempt.score,
+                maxScore: attRes.attempt.maxScore,
+                rawEarned: attRes.attempt.rawEarned,
+                rawMax: attRes.attempt.rawMax,
+                breakdown: attRes.attempt.breakdown,
+                review: attRes.attempt.review,
+              });
+              setReviewMeta({
+                submittedAt: attRes.attempt.submittedAt,
+                durationSec: attRes.attempt.durationSec,
+              });
+              setLoading(false);
+            })
+            .catch(() => {
+              if (!active) return;
+              setRemainingSec((res.quiz.durationMin || 20) * 60);
+              setLoading(false);
+            });
+        }
+
+        // Khôi phục bài làm dở từ localStorage nếu có
+        try {
+          const rawDraft = localStorage.getItem(draftKey);
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft) as {
+              answers?: Record<string, unknown>;
+              remainingSec?: number;
+              shuffleSeed?: number;
+              updatedAt?: string;
+            };
+            if (
+              parsed &&
+              parsed.answers &&
+              Object.keys(parsed.answers).length > 0
+            ) {
+              setAnswers(parsed.answers);
+              if (
+                typeof parsed.remainingSec === "number" &&
+                parsed.remainingSec > 10
+              ) {
+                setRemainingSec(parsed.remainingSec);
+              } else {
+                setRemainingSec((res.quiz.durationMin || 20) * 60);
+              }
+              if (typeof parsed.shuffleSeed === "number") {
+                setShuffleSeed(parsed.shuffleSeed);
+              }
+              setDraftRestoredAt(parsed.updatedAt || new Date().toISOString());
+              startedAtRef.current = Date.now();
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+
         setRemainingSec((res.quiz.durationMin || 20) * 60);
         startedAtRef.current = Date.now();
-        setIsLive(true);
         setLoading(false);
       })
       .catch(() => {
@@ -231,7 +334,26 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, attemptIdParam, draftKey]);
+
+  // Tự động lưu nháp vào localStorage khi học sinh làm bài (chống rớt mạng / F5)
+  useEffect(() => {
+    if (!quiz || result || attemptIdParam) return;
+    if (Object.keys(answers).length === 0) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          answers,
+          remainingSec,
+          shuffleSeed,
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore storage quota
+    }
+  }, [quiz, result, attemptIdParam, draftKey, answers, remainingSec, shuffleSeed]);
 
   const handleSubmit = useCallback(async () => {
     if (!quiz || submitting || result) return;
@@ -240,6 +362,13 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
       1,
       Math.round((Date.now() - startedAtRef.current) / 1000),
     );
+
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
+    setDraftRestoredAt(null);
 
     if (isLive) {
       try {
@@ -254,6 +383,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
           },
         );
         setResult(res);
+        setReviewMeta(null);
         setSubmitting(false);
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
@@ -267,7 +397,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
     setSubmitting(false);
-  }, [quiz, submitting, result, isLive, slug, answers, fallback]);
+  }, [quiz, submitting, result, isLive, slug, answers, fallback, draftKey]);
 
   // Countdown timer
   useEffect(() => {
@@ -287,12 +417,21 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
 
   const grouped = useMemo(() => {
     const qs = quiz?.questions ?? [];
+    const p1 = qs.filter((q) => q.part === "PART_1_MCQ");
+    const p2 = qs.filter((q) => q.part === "PART_2_TRUE_FALSE");
+    const p3 = qs.filter((q) => q.part === "PART_3_SHORT_ANSWER");
+    if (!shuffleSeed) {
+      return { part1: p1, part2: p2, part3: p3 };
+    }
     return {
-      part1: qs.filter((q) => q.part === "PART_1_MCQ"),
-      part2: qs.filter((q) => q.part === "PART_2_TRUE_FALSE"),
-      part3: qs.filter((q) => q.part === "PART_3_SHORT_ANSWER"),
+      part1: seededShuffle(p1, shuffleSeed + 11).map((q, i) => ({
+        ...q,
+        options: seededShuffle(q.options, shuffleSeed + 101 + i * 17),
+      })),
+      part2: seededShuffle(p2, shuffleSeed + 23),
+      part3: seededShuffle(p3, shuffleSeed + 37),
     };
-  }, [quiz]);
+  }, [quiz, shuffleSeed]);
 
   const answeredCount = useMemo(() => {
     if (!quiz) return 0;
@@ -313,11 +452,28 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
   }, [quiz, answers]);
 
   function resetQuiz() {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
     setAnswers({});
     setResult(null);
+    setReviewMeta(null);
+    setDraftRestoredAt(null);
     setRemainingSec((quiz?.durationMin || 20) * 60);
     startedAtRef.current = Date.now();
+    if (attemptIdParam) {
+      router.replace(`/luyen-de/${encodeURIComponent(slug)}`);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function toggleShuffleMode() {
+    if (result) return;
+    setShuffleSeed((prev) =>
+      prev ? 0 : Math.floor(Date.now() % 100000) + 17,
+    );
   }
 
   if (loading) {
@@ -376,7 +532,22 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
             </span>
 
             {!result ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={toggleShuffleMode}
+                  title="Đảo thứ tự câu hỏi và phương án A/B/C/D"
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-bold transition-colors sm:px-3 sm:text-[12.5px] ${
+                    shuffleSeed
+                      ? "border-[#BE4B66] bg-[#FCEEF2] text-[#A63A54]"
+                      : "border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] text-[#593D46] hover:bg-[#FDF2F5]"
+                  }`}
+                >
+                  <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">
+                    {shuffleSeed ? "Đang trộn đề" : "Trộn đề"}
+                  </span>
+                </button>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-mono text-[12.5px] font-bold sm:gap-1.5 sm:px-3.5 sm:text-[13.5px] ${
                     remainingSec <= 180
@@ -412,14 +583,49 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
       </div>
 
       <div className="mx-auto max-w-6xl px-3.5 pt-5 sm:px-6 sm:pt-8 lg:px-8">
+        {/* AUTO-SAVED DRAFT RESTORED NOTICE */}
+        {draftRestoredAt && !result ? (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/85 px-4 py-3 text-[13px] font-semibold text-emerald-900">
+            <span className="inline-flex items-center gap-2">
+              <Save className="h-4 w-4 shrink-0 text-emerald-700" />
+              <span>
+                Đã tự động khôi phục bài làm dở ({answeredCount} câu đã chọn) chống mất bài khi tải lại trang!
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={resetQuiz}
+              className="cursor-pointer rounded-lg border border-emerald-300 bg-white px-3 py-1 text-[12px] font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              Xóa nháp · Làm mới
+            </button>
+          </div>
+        ) : null}
+
         {/* RESULT SCORECARD BANNER */}
         {result ? (
           <section className="editorial-card mb-8 rounded-[26px] bg-gradient-to-r from-[#FDF2F5] via-[#FFFDFB] to-[#FAF3E3]/80 p-6 sm:p-8">
             <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
               <div>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFDFB] px-3 py-1 text-[12.5px] font-bold text-[#A63A54] shadow-xs">
-                  <Award className="h-4 w-4 text-[#C89F65]" />
-                  <span>Kết quả chấm tự động chuẩn Bộ GD</span>
+                  {reviewMeta ? (
+                    <>
+                      <History className="h-4 w-4 text-[#C89F65]" />
+                      <span>
+                        Đang xem lại bài đã nộp (
+                        {new Date(reviewMeta.submittedAt).toLocaleString("vi-VN")}
+                        {reviewMeta.durationSec > 0
+                          ? ` · ${Math.max(1, Math.round(reviewMeta.durationSec / 60))} phút`
+                          : ""}
+                        )
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Award className="h-4 w-4 text-[#C89F65]" />
+                      <span>Kết quả chấm tự động chuẩn Bộ GD</span>
+                    </>
+                  )}
                 </span>
                 <h2 className="mt-3 font-serif text-[34px] font-bold text-[#3B232B] sm:text-[42px]">
                   <span className="text-[#BE4B66]">{result.score}</span> / 10 điểm
@@ -504,8 +710,22 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                         ) : null}
                       </div>
 
+                      {q.imageUrl ? (
+                        <div className="mt-3 overflow-hidden rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7] p-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={q.imageUrl}
+                            alt={`Hình minh họa câu ${idx + 1}`}
+                            className="mx-auto max-h-64 w-auto rounded-lg object-contain"
+                          />
+                        </div>
+                      ) : null}
+
                       <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {q.options.map((opt) => {
+                        {q.options.map((opt, optIdx) => {
+                          const displayLetter = shuffleSeed
+                            ? DISPLAY_OPTION_LETTERS[optIdx] || opt.key
+                            : opt.key;
                           const isPicked = selected === opt.key;
                           const isRight = rev && rev.correctAnswer === opt.key;
                           const isWrongPicked =
@@ -543,7 +763,7 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                               className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-4 py-3 text-left text-[14.5px] font-semibold transition-colors disabled:cursor-default ${styleClass}`}
                             >
                               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[12.5px] font-bold">
-                                {opt.key}
+                                {displayLetter}
                               </span>
                               <span className="leading-snug">
                                 <ChemText text={opt.text} />
@@ -553,12 +773,31 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                         })}
                       </div>
 
-                      {rev && rev.explanation ? (
-                        <div className="mt-4 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
-                          <strong className="text-[#7C5725]">
-                            Giải thích của Cô Thảo:
-                          </strong>{" "}
-                          <ChemText text={rev.explanation} />
+                      {rev && (rev.explanation || rev.explanationImageUrl) ? (
+                        <div className="mt-4 space-y-2.5 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
+                          {rev.explanation ? (
+                            <p>
+                              <strong className="text-[#7C5725]">
+                                Giải thích của Cô Thảo:
+                              </strong>{" "}
+                              <ChemText text={rev.explanation} />
+                            </p>
+                          ) : null}
+                          {rev.explanationImageUrl ? (
+                            <a
+                              href={rev.explanationImageUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block overflow-hidden rounded-lg border border-[rgba(200,159,101,0.45)] bg-white p-1"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={rev.explanationImageUrl}
+                                alt="Ảnh lời giải chi tiết"
+                                className="max-h-60 w-auto object-contain"
+                              />
+                            </a>
+                          ) : null}
                         </div>
                       ) : null}
                     </article>
@@ -603,6 +842,17 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                           </span>
                         ) : null}
                       </div>
+
+                      {q.imageUrl ? (
+                        <div className="mt-3 overflow-hidden rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7] p-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={q.imageUrl}
+                            alt={`Hình minh họa Đúng/Sai câu ${idx + 1}`}
+                            className="mx-auto max-h-64 w-auto rounded-lg object-contain"
+                          />
+                        </div>
+                      ) : null}
 
                       <div className="mt-4 divide-y divide-[rgba(190,75,102,0.12)] rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7]">
                         {q.options.map((opt) => {
@@ -687,12 +937,31 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                         })}
                       </div>
 
-                      {rev && rev.explanation ? (
-                        <div className="mt-4 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
-                          <strong className="text-[#7C5725]">
-                            Giải thích của Cô Thảo:
-                          </strong>{" "}
-                          <ChemText text={rev.explanation} />
+                      {rev && (rev.explanation || rev.explanationImageUrl) ? (
+                        <div className="mt-4 space-y-2.5 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
+                          {rev.explanation ? (
+                            <p>
+                              <strong className="text-[#7C5725]">
+                                Giải thích của Cô Thảo:
+                              </strong>{" "}
+                              <ChemText text={rev.explanation} />
+                            </p>
+                          ) : null}
+                          {rev.explanationImageUrl ? (
+                            <a
+                              href={rev.explanationImageUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block overflow-hidden rounded-lg border border-[rgba(200,159,101,0.45)] bg-white p-1"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={rev.explanationImageUrl}
+                                alt="Ảnh lời giải chi tiết"
+                                className="max-h-60 w-auto object-contain"
+                              />
+                            </a>
+                          ) : null}
                         </div>
                       ) : null}
                     </article>
@@ -747,6 +1016,17 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                         ) : null}
                       </div>
 
+                      {q.imageUrl ? (
+                        <div className="mt-3 overflow-hidden rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7] p-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={q.imageUrl}
+                            alt={`Hình minh họa Trả lời ngắn câu ${idx + 1}`}
+                            className="mx-auto max-h-64 w-auto rounded-lg object-contain"
+                          />
+                        </div>
+                      ) : null}
+
                       <div className="mt-4 max-w-xs">
                         <input
                           type="text"
@@ -763,12 +1043,31 @@ export function QuizRunnerClient({ slug }: { slug: string }) {
                         />
                       </div>
 
-                      {rev && rev.explanation ? (
-                        <div className="mt-4 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
-                          <strong className="text-[#7C5725]">
-                            Hướng dẫn giải của Cô Thảo:
-                          </strong>{" "}
-                          <ChemText text={rev.explanation} />
+                      {rev && (rev.explanation || rev.explanationImageUrl) ? (
+                        <div className="mt-4 space-y-2.5 rounded-xl border border-[rgba(200,159,101,0.4)] bg-[#FAF3E3]/65 p-4 text-[14px] leading-relaxed font-medium text-[#3B232B]">
+                          {rev.explanation ? (
+                            <p>
+                              <strong className="text-[#7C5725]">
+                                Hướng dẫn giải của Cô Thảo:
+                              </strong>{" "}
+                              <ChemText text={rev.explanation} />
+                            </p>
+                          ) : null}
+                          {rev.explanationImageUrl ? (
+                            <a
+                              href={rev.explanationImageUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block overflow-hidden rounded-lg border border-[rgba(200,159,101,0.45)] bg-white p-1"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={rev.explanationImageUrl}
+                                alt="Ảnh hướng dẫn giải"
+                                className="max-h-60 w-auto object-contain"
+                              />
+                            </a>
+                          ) : null}
                         </div>
                       ) : null}
                     </article>

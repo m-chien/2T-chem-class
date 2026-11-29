@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { GradeLevel, QuizPart } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { optionalAuth } from "../lib/auth";
+import { optionalAuth, requireAuth } from "../lib/auth";
 
 export const quizRouter = Router();
 
@@ -49,6 +49,155 @@ function calcTrueFalseRatio(correctCount: number, totalCount: number): number {
   return totalCount > 0 ? correctCount / totalCount : 0;
 }
 
+interface GradeableQuestion {
+  id: string;
+  part: QuizPart;
+  prompt: string;
+  imageUrl: string | null;
+  optionsJson: unknown;
+  correctAnswer: string | null;
+  explanation: string | null;
+  explanationImageUrl: string | null;
+  points: number;
+}
+
+function gradeQuizQuestions(
+  questions: GradeableQuestion[],
+  answers: Record<string, unknown>,
+) {
+  let rawEarned = 0;
+  let rawMax = 0;
+  const partEarned = { part1: 0, part2: 0, part3: 0 };
+  const partMax = { part1: 0, part2: 0, part3: 0 };
+
+  const review = questions.map((q) => {
+    const userAns = answers[q.id];
+    const maxPts = q.points || 1;
+    rawMax += maxPts;
+
+    if (q.part === QuizPart.PART_1_MCQ) {
+      partMax.part1 += maxPts;
+      const selected =
+        typeof userAns === "string" ? userAns.trim().toUpperCase() : "";
+      const expected = (q.correctAnswer || "").trim().toUpperCase();
+      const isCorrect = Boolean(selected) && selected === expected;
+      const earned = isCorrect ? maxPts : 0;
+      rawEarned += earned;
+      partEarned.part1 += earned;
+
+      return {
+        questionId: q.id,
+        part: q.part,
+        prompt: q.prompt,
+        imageUrl: q.imageUrl,
+        options: q.optionsJson,
+        userAnswer: selected || null,
+        correctAnswer: expected,
+        isCorrect,
+        earnedPoints: earned,
+        maxPoints: maxPts,
+        explanation: q.explanation || "",
+        explanationImageUrl: q.explanationImageUrl,
+      };
+    }
+
+    if (q.part === QuizPart.PART_2_TRUE_FALSE) {
+      partMax.part2 += maxPts;
+      const statements = Array.isArray(q.optionsJson)
+        ? (q.optionsJson as unknown as TrueFalseOption[])
+        : [];
+      const userMap =
+        userAns && typeof userAns === "object" && !Array.isArray(userAns)
+          ? (userAns as Record<string, boolean>)
+          : {};
+
+      let correctSubCount = 0;
+      const subDetails = statements.map((st) => {
+        const picked =
+          typeof userMap[st.key] === "boolean" ? userMap[st.key] : null;
+        const ok = picked !== null && picked === Boolean(st.isTrue);
+        if (ok) correctSubCount += 1;
+        return {
+          key: st.key,
+          text: st.text,
+          expected: Boolean(st.isTrue),
+          userPick: picked,
+          isCorrect: ok,
+        };
+      });
+
+      const ratio = calcTrueFalseRatio(correctSubCount, statements.length);
+      const earned = Math.round(maxPts * ratio * 100) / 100;
+      rawEarned += earned;
+      partEarned.part2 += earned;
+
+      return {
+        questionId: q.id,
+        part: q.part,
+        prompt: q.prompt,
+        imageUrl: q.imageUrl,
+        subDetails,
+        correctSubCount,
+        totalSubCount: statements.length,
+        isCorrect: correctSubCount === statements.length,
+        earnedPoints: earned,
+        maxPoints: maxPts,
+        explanation: q.explanation || "",
+        explanationImageUrl: q.explanationImageUrl,
+      };
+    }
+
+    // PART_3_SHORT_ANSWER
+    partMax.part3 += maxPts;
+    const typed = typeof userAns === "string" ? userAns.trim() : "";
+    const expected = (q.correctAnswer || "").trim();
+    const isCorrect = matchShortAnswer(typed, expected);
+    const earned = isCorrect ? maxPts : 0;
+    rawEarned += earned;
+    partEarned.part3 += earned;
+
+    return {
+      questionId: q.id,
+      part: q.part,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl,
+      userAnswer: typed || null,
+      correctAnswer: expected,
+      isCorrect,
+      earnedPoints: earned,
+      maxPoints: maxPts,
+      explanation: q.explanation || "",
+      explanationImageUrl: q.explanationImageUrl,
+    };
+  });
+
+  const normalizedScore =
+    rawMax > 0 ? Math.round((rawEarned / rawMax) * 1000) / 100 : 0;
+
+  const breakdown = {
+    part1: {
+      earned: Math.round(partEarned.part1 * 100) / 100,
+      max: Math.round(partMax.part1 * 100) / 100,
+    },
+    part2: {
+      earned: Math.round(partEarned.part2 * 100) / 100,
+      max: Math.round(partMax.part2 * 100) / 100,
+    },
+    part3: {
+      earned: Math.round(partEarned.part3 * 100) / 100,
+      max: Math.round(partMax.part3 * 100) / 100,
+    },
+  };
+
+  return {
+    normalizedScore,
+    rawEarned: Math.round(rawEarned * 100) / 100,
+    rawMax: Math.round(rawMax * 100) / 100,
+    breakdown,
+    review,
+  };
+}
+
 /**
  * GET /api/quizzes
  * Danh sách đề luyện thi 3 phần (có kèm điểm cao nhất nếu học sinh đã đăng nhập).
@@ -76,10 +225,13 @@ quizRouter.get("/", optionalAuth, async (req, res) => {
     });
 
     let userAttempts: Array<{
+      id: string;
       quizId: string;
       score: number;
       maxScore: number;
+      durationSec: number;
       submittedAt: Date;
+      quiz: { title: string; slug: string };
     }> = [];
 
     if (req.authUser) {
@@ -87,10 +239,13 @@ quizRouter.get("/", optionalAuth, async (req, res) => {
         where: { userId: req.authUser.id },
         orderBy: { submittedAt: "desc" },
         select: {
+          id: true,
           quizId: true,
           score: true,
           maxScore: true,
+          durationSec: true,
           submittedAt: true,
+          quiz: { select: { title: true, slug: true } },
         },
         take: 50,
       });
@@ -133,11 +288,80 @@ quizRouter.get("/", optionalAuth, async (req, res) => {
 
     res.json({
       quizzes: mapped,
-      recentAttempts: userAttempts.slice(0, 10),
+      recentAttempts: userAttempts.slice(0, 10).map((a) => ({
+        id: a.id,
+        quizId: a.quizId,
+        quizTitle: a.quiz.title,
+        quizSlug: a.quiz.slug,
+        score: a.score,
+        maxScore: a.maxScore,
+        durationSec: a.durationSec,
+        submittedAt: a.submittedAt,
+      })),
     });
   } catch (err) {
     console.error("GET /quizzes error:", err);
     res.status(500).json({ message: "Không thể tải danh sách đề luyện thi." });
+  }
+});
+
+/**
+ * GET /api/quizzes/attempts/:attemptId
+ * Xem lại chi tiết 1 lần làm bài đã nộp (câu đúng/sai, đáp án đã chọn & lời giải Cô Thảo).
+ */
+quizRouter.get("/attempts/:attemptId", requireAuth, async (req, res) => {
+  try {
+    const authUser = req.authUser!;
+    const attempt = await prisma.quizAttempt.findUnique({
+      where: { id: String(req.params.attemptId) },
+      include: {
+        quiz: {
+          include: {
+            questions: {
+              orderBy: [{ part: "asc" }, { sortOrder: "asc" }],
+            },
+          },
+        },
+      },
+    });
+
+    if (!attempt) {
+      res.status(404).json({ message: "Không tìm thấy bài làm này." });
+      return;
+    }
+
+    const isStaff =
+      authUser.role === "ADMIN" || authUser.role === "TEACHER_ASSISTANT";
+    if (attempt.userId !== authUser.id && !isStaff) {
+      res.status(403).json({ message: "Em không có quyền xem bài làm này." });
+      return;
+    }
+
+    const savedAnswers =
+      attempt.answersJson && typeof attempt.answersJson === "object"
+        ? (attempt.answersJson as Record<string, unknown>)
+        : {};
+    const graded = gradeQuizQuestions(attempt.quiz.questions, savedAnswers);
+
+    res.json({
+      attempt: {
+        id: attempt.id,
+        quizSlug: attempt.quiz.slug,
+        quizTitle: attempt.quiz.title,
+        score: attempt.score,
+        maxScore: attempt.maxScore,
+        durationSec: attempt.durationSec,
+        submittedAt: attempt.submittedAt,
+        answers: savedAnswers,
+        rawEarned: graded.rawEarned,
+        rawMax: graded.rawMax,
+        breakdown: graded.breakdown,
+        review: graded.review,
+      },
+    });
+  } catch (err) {
+    console.error("GET /quizzes/attempts/:attemptId error:", err);
+    res.status(500).json({ message: "Không thể tải chi tiết bài làm." });
   }
 });
 
@@ -234,127 +458,8 @@ quizRouter.post("/:slug/submit", optionalAuth, async (req, res) => {
       return;
     }
 
-    let rawEarned = 0;
-    let rawMax = 0;
-    const partEarned = { part1: 0, part2: 0, part3: 0 };
-    const partMax = { part1: 0, part2: 0, part3: 0 };
-
-    const review = quiz.questions.map((q) => {
-      const userAns = parsed.data.answers[q.id];
-      const maxPts = q.points || 1;
-      rawMax += maxPts;
-
-      if (q.part === QuizPart.PART_1_MCQ) {
-        partMax.part1 += maxPts;
-        const selected =
-          typeof userAns === "string" ? userAns.trim().toUpperCase() : "";
-        const expected = (q.correctAnswer || "").trim().toUpperCase();
-        const isCorrect = Boolean(selected) && selected === expected;
-        const earned = isCorrect ? maxPts : 0;
-        rawEarned += earned;
-        partEarned.part1 += earned;
-
-        return {
-          questionId: q.id,
-          part: q.part,
-          prompt: q.prompt,
-          options: q.optionsJson,
-          userAnswer: selected || null,
-          correctAnswer: expected,
-          isCorrect,
-          earnedPoints: earned,
-          maxPoints: maxPts,
-          explanation: q.explanation || "",
-          explanationImageUrl: q.explanationImageUrl,
-        };
-      }
-
-      if (q.part === QuizPart.PART_2_TRUE_FALSE) {
-        partMax.part2 += maxPts;
-        const statements = Array.isArray(q.optionsJson)
-          ? (q.optionsJson as unknown as TrueFalseOption[])
-          : [];
-        const userMap =
-          userAns && typeof userAns === "object" && !Array.isArray(userAns)
-            ? (userAns as Record<string, boolean>)
-            : {};
-
-        let correctSubCount = 0;
-        const subDetails = statements.map((st) => {
-          const picked =
-            typeof userMap[st.key] === "boolean" ? userMap[st.key] : null;
-          const ok = picked !== null && picked === Boolean(st.isTrue);
-          if (ok) correctSubCount += 1;
-          return {
-            key: st.key,
-            text: st.text,
-            expected: Boolean(st.isTrue),
-            userPick: picked,
-            isCorrect: ok,
-          };
-        });
-
-        const ratio = calcTrueFalseRatio(correctSubCount, statements.length);
-        const earned = Math.round(maxPts * ratio * 100) / 100;
-        rawEarned += earned;
-        partEarned.part2 += earned;
-
-        return {
-          questionId: q.id,
-          part: q.part,
-          prompt: q.prompt,
-          subDetails,
-          correctSubCount,
-          totalSubCount: statements.length,
-          isCorrect: correctSubCount === statements.length,
-          earnedPoints: earned,
-          maxPoints: maxPts,
-          explanation: q.explanation || "",
-          explanationImageUrl: q.explanationImageUrl,
-        };
-      }
-
-      // PART_3_SHORT_ANSWER
-      partMax.part3 += maxPts;
-      const typed = typeof userAns === "string" ? userAns.trim() : "";
-      const expected = (q.correctAnswer || "").trim();
-      const isCorrect = matchShortAnswer(typed, expected);
-      const earned = isCorrect ? maxPts : 0;
-      rawEarned += earned;
-      partEarned.part3 += earned;
-
-      return {
-        questionId: q.id,
-        part: q.part,
-        prompt: q.prompt,
-        userAnswer: typed || null,
-        correctAnswer: expected,
-        isCorrect,
-        earnedPoints: earned,
-        maxPoints: maxPts,
-        explanation: q.explanation || "",
-        explanationImageUrl: q.explanationImageUrl,
-      };
-    });
-
-    // Quy đổi chuẩn về thang điểm 10
-    const normalizedScore =
-      rawMax > 0 ? Math.round((rawEarned / rawMax) * 1000) / 100 : 0;
-
-    const breakdown = {
-      part1: {
-        earned: Math.round(partEarned.part1 * 100) / 100,
-        max: Math.round(partMax.part1 * 100) / 100,
-      },
-      part2: {
-        earned: Math.round(partEarned.part2 * 100) / 100,
-        max: Math.round(partMax.part2 * 100) / 100,
-      },
-      part3: {
-        earned: Math.round(partEarned.part3 * 100) / 100,
-        max: Math.round(partMax.part3 * 100) / 100,
-      },
-    };
+    const { normalizedScore, rawEarned, rawMax, breakdown, review } =
+      gradeQuizQuestions(quiz.questions, parsed.data.answers);
 
     const attempt = await prisma.quizAttempt.create({
       data: {
@@ -375,8 +480,8 @@ quizRouter.post("/:slug/submit", optionalAuth, async (req, res) => {
       attemptId: attempt.id,
       score: normalizedScore,
       maxScore: 10,
-      rawEarned: Math.round(rawEarned * 100) / 100,
-      rawMax: Math.round(rawMax * 100) / 100,
+      rawEarned,
+      rawMax,
       breakdown,
       review,
     });

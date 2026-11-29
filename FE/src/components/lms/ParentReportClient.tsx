@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import {
   Award,
+  BarChart3,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -43,6 +44,11 @@ interface ParentReportResponse {
         score: number;
         maxScore: number;
         submittedAt: string;
+      }>;
+      monthlyTrend?: Array<{
+        month: string;
+        avgScore: number;
+        attempts: number;
       }>;
       averageQuizScore?: number | null;
       totalCompletedLessons?: number;
@@ -116,6 +122,7 @@ export function ParentReportClient({ token }: { token: string }) {
   const { report, teacher } = data;
   const courses = report.snapshot?.courseProgress || [];
   const quizzes = report.snapshot?.quizScores || [];
+  const monthlyTrend = report.snapshot?.monthlyTrend || [];
 
   return (
     <div className="min-h-screen bg-[#FCF9F7] px-3.5 py-5 font-sans sm:px-4 sm:py-12 print:bg-white print:p-0">
@@ -237,6 +244,51 @@ export function ParentReportClient({ token }: { token: string }) {
                     </div>
                   </div>
                 ))}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Monthly Score Progression Bar Chart */}
+          {monthlyTrend.length > 0 ? (
+            <section className="rounded-2xl border border-[rgba(200,159,101,0.38)] bg-[#FAF3E3]/45 p-4.5 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-sans text-[16px] font-bold text-[#3B232B]">
+                  <BarChart3 className="h-4.5 w-4.5 text-[#BE4B66]" />
+                  <span>Biểu đồ tiến bộ điểm trung bình theo tháng</span>
+                </h2>
+                <span className="text-[12px] font-semibold text-[#7C5725]">
+                  Thang điểm 10 · {monthlyTrend.length} tháng gần nhất
+                </span>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
+                {monthlyTrend.map((m) => {
+                  const pct = Math.max(
+                    15,
+                    Math.min(100, Math.round((m.avgScore / 10) * 100)),
+                  );
+                  return (
+                    <div
+                      key={m.month}
+                      className="flex flex-col items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.12)] bg-[#FFFDFB] p-2.5 text-center"
+                    >
+                      <span className="font-serif text-[16px] font-bold text-[#BE4B66]">
+                        {m.avgScore}
+                      </span>
+                      <div className="flex h-24 w-9 items-end overflow-hidden rounded-lg bg-[#FCEEF2]">
+                        <div
+                          className="w-full rounded-t-md bg-gradient-to-t from-[#BE4B66] to-[#C89F65] print:bg-[#BE4B66]"
+                          style={{ height: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-[12px] font-bold text-[#3B232B]">
+                        {m.month}
+                      </span>
+                      <span className="text-[10.5px] font-medium text-[#8C5A68]">
+                        {m.attempts} đề
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : null}

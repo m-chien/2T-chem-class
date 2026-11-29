@@ -472,7 +472,8 @@ export function StudentPortalClient() {
                     return (
                       <Link
                         key={item.id}
-                        href={`/luyen-de/${item.quizSlug}`}
+                        href={`/luyen-de/${item.quizSlug}?attempt=${item.id}`}
+                        title={`Xem lại chi tiết: ${item.quizTitle}`}
                         className="group flex flex-col items-center gap-1.5 rounded-xl bg-[#FCF9F7] p-2.5 text-center hover:bg-[#FDF2F5]"
                       >
                         <span className="font-serif text-[17px] font-bold text-[#BE4B66]">
@@ -613,13 +614,29 @@ export function StudentPortalClient() {
                             Gồm {course.chapters.length} chương · {allLessons.length} video bài giảng + PDF
                           </span>
 
-                          <Link
-                            href={`/hoc-tap/${course.slug}`}
-                            className="btn-shimmer inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:w-auto"
-                          >
-                            <span>Vào xem bài giảng</span>
-                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                          </Link>
+                          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCheckoutCourse({
+                                  id: course.id,
+                                  title: course.title,
+                                  slug: course.slug,
+                                })
+                              }
+                              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2.5 text-[13.5px] font-bold text-[#7C5725] transition-colors hover:bg-[#F3E5C8] sm:flex-none"
+                            >
+                              <QrCode className="h-4 w-4" aria-hidden="true" />
+                              <span>Gia hạn thêm</span>
+                            </button>
+                            <Link
+                              href={`/hoc-tap/${course.slug}`}
+                              className="btn-shimmer inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54] sm:flex-none"
+                            >
+                              <span>Vào xem bài giảng</span>
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                          </div>
                         </div>
                       </div>
                     </div>

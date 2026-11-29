@@ -5,6 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   Calendar,
   CalendarClock,
@@ -15,6 +17,7 @@ import {
   FileHeart,
   FileSpreadsheet,
   FileText,
+  GripVertical,
   ImagePlus,
   Inbox,
   MessageSquareMore,
@@ -67,6 +70,7 @@ import {
 } from "@/components/lms/AdminExtraTabs";
 import {
   AdminBulkImportStudentsModal,
+  AdminBulkParentReportModal,
   AdminFinanceVoucherTab,
   AdminStaffTab,
   type AdminPaymentOrderItem,
@@ -340,10 +344,18 @@ export function AdminDashboardClient() {
   const [studentServerPages, setStudentServerPages] = useState<number>(1);
   const [loadingStudents, setLoadingStudents] = useState<boolean>(false);
 
-  // Student Modals (Parent Report, Tuition Expiry, Bulk Import)
+  // Student Modals (Parent Report, Bulk Report, Tuition Expiry, Bulk Import)
   const [reportStudentId, setReportStudentId] = useState<string | null>(null);
+  const [bulkReportOpen, setBulkReportOpen] = useState(false);
   const [tuitionStudentId, setTuitionStudentId] = useState<string | null>(null);
   const [bulkImportStudentsOpen, setBulkImportStudentsOpen] = useState(false);
+
+  // Drag-and-Drop Reorder state for Chapters & Lessons
+  const [dragChapterId, setDragChapterId] = useState<string | null>(null);
+  const [dragLesson, setDragLesson] = useState<{
+    chapterId: string;
+    lessonId: string;
+  } | null>(null);
   const [studentFilter, setStudentFilter] = useState<
     "all" | "expiring" | "expired" | "locked"
   >("all");
@@ -1161,6 +1173,118 @@ export function AdminDashboardClient() {
         return;
       }
     }
+  }
+
+  async function persistChapterOrder(
+    courseId: string,
+    nextChapters: LmsCourse["chapters"],
+  ) {
+    setCourses((prev) =>
+      prev.map((c) => (c.id === courseId ? { ...c, chapters: nextChapters } : c)),
+    );
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/courses/${courseId}/chapters/reorder`, {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds: nextChapters.map((ch) => ch.id) }),
+        });
+        showToast("Đã lưu thứ tự chương mới!");
+      } catch {
+        showToast("Lỗi lưu thứ tự chương.");
+      }
+    }
+  }
+
+  function handleDropChapter(targetChapterId: string) {
+    if (!activeCourse || !dragChapterId || dragChapterId === targetChapterId)
+      return;
+    const list = [...activeCourse.chapters];
+    const fromIdx = list.findIndex((ch) => ch.id === dragChapterId);
+    const toIdx = list.findIndex((ch) => ch.id === targetChapterId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    setDragChapterId(null);
+    void persistChapterOrder(activeCourse.id, list);
+  }
+
+  function moveChapterByOffset(chapterId: string, delta: -1 | 1) {
+    if (!activeCourse) return;
+    const list = [...activeCourse.chapters];
+    const idx = list.findIndex((ch) => ch.id === chapterId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return;
+    const [moved] = list.splice(idx, 1);
+    list.splice(targetIdx, 0, moved);
+    void persistChapterOrder(activeCourse.id, list);
+  }
+
+  async function persistLessonOrder(
+    courseId: string,
+    chapterId: string,
+    nextLessons: LmsCourse["chapters"][number]["lessons"],
+  ) {
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === courseId
+          ? {
+              ...c,
+              chapters: c.chapters.map((ch) =>
+                ch.id === chapterId ? { ...ch, lessons: nextLessons } : ch,
+              ),
+            }
+          : c,
+      ),
+    );
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/chapters/${chapterId}/lessons/reorder`, {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds: nextLessons.map((l) => l.id) }),
+        });
+        showToast("Đã lưu thứ tự bài giảng mới!");
+      } catch {
+        showToast("Lỗi lưu thứ tự bài giảng.");
+      }
+    }
+  }
+
+  function handleDropLesson(chapterId: string, targetLessonId: string) {
+    if (
+      !activeCourse ||
+      !dragLesson ||
+      dragLesson.chapterId !== chapterId ||
+      dragLesson.lessonId === targetLessonId
+    ) {
+      return;
+    }
+    const chapter = activeCourse.chapters.find((ch) => ch.id === chapterId);
+    if (!chapter) return;
+    const list = [...chapter.lessons];
+    const fromIdx = list.findIndex((l) => l.id === dragLesson.lessonId);
+    const toIdx = list.findIndex((l) => l.id === targetLessonId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    setDragLesson(null);
+    void persistLessonOrder(activeCourse.id, chapterId, list);
+  }
+
+  function moveLessonByOffset(
+    chapterId: string,
+    lessonId: string,
+    delta: -1 | 1,
+  ) {
+    if (!activeCourse) return;
+    const chapter = activeCourse.chapters.find((ch) => ch.id === chapterId);
+    if (!chapter) return;
+    const list = [...chapter.lessons];
+    const idx = list.findIndex((l) => l.id === lessonId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return;
+    const [moved] = list.splice(idx, 1);
+    list.splice(targetIdx, 0, moved);
+    void persistLessonOrder(activeCourse.id, chapterId, list);
   }
 
   async function handleDeleteChapter(chapterId: string, title: string) {
@@ -1983,6 +2107,14 @@ export function AdminDashboardClient() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setBulkReportOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(190,75,102,0.3)] bg-[#FCEEF2] px-3.5 py-2 text-[13px] font-bold text-[#A63A54] hover:bg-[#BE4B66] hover:text-white"
+                >
+                  <FileHeart className="h-4 w-4" aria-hidden="true" />
+                  <span>Phiếu PH cả lớp</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setBulkImportStudentsOpen(true)}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[13px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
                 >
@@ -2661,14 +2793,54 @@ export function AdminDashboardClient() {
                 </button>
               </form>
 
-              <div className="mt-5 space-y-5">
-                {activeCourse.chapters.map((chapter) => (
-                  <div key={chapter.id}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-sans text-[15.5px] font-bold text-[#A63A54]">
-                        {chapter.title} ({chapter.lessons.length} bài)
+              <p className="mt-4 text-[12px] font-medium text-[#8C5A68]">
+                Mẹo: Kéo-thả biểu tượng ⋮⋮ hoặc bấm mũi tên ↑/↓ để sắp xếp lại thứ tự chương và bài giảng.
+              </p>
+
+              <div className="mt-3 space-y-5">
+                {activeCourse.chapters.map((chapter, chIdx) => (
+                  <div
+                    key={chapter.id}
+                    draggable
+                    onDragStart={() => setDragChapterId(chapter.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDropChapter(chapter.id)}
+                    onDragEnd={() => setDragChapterId(null)}
+                    className={`rounded-xl transition-opacity ${
+                      dragChapterId === chapter.id ? "opacity-60" : ""
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 font-sans text-[15.5px] font-bold text-[#A63A54]">
+                        <span
+                          title="Kéo để sắp xếp chương"
+                          className="cursor-grab text-[#8C5A68] hover:text-[#BE4B66]"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </span>
+                        <span>
+                          {chapter.title} ({chapter.lessons.length} bài)
+                        </span>
                       </h3>
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={chIdx === 0}
+                          onClick={() => moveChapterByOffset(chapter.id, -1)}
+                          className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                          title="Đưa chương lên"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={chIdx === activeCourse.chapters.length - 1}
+                          onClick={() => moveChapterByOffset(chapter.id, 1)}
+                          className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                          title="Đưa chương xuống"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -2692,34 +2864,85 @@ export function AdminDashboardClient() {
                       </div>
                     </div>
                     <ul className="mt-2.5 divide-y divide-[rgba(190,75,102,0.1)] rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7]">
-                      {chapter.lessons.map((lesson) => (
+                      {chapter.lessons.map((lesson, lsIdx) => (
                         <li
                           key={lesson.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[14px]"
+                          draggable
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            setDragLesson({
+                              chapterId: chapter.id,
+                              lessonId: lesson.id,
+                            });
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onDrop={(e) => {
+                            e.stopPropagation();
+                            handleDropLesson(chapter.id, lesson.id);
+                          }}
+                          onDragEnd={() => setDragLesson(null)}
+                          className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 text-[14px] ${
+                            dragLesson?.lessonId === lesson.id
+                              ? "bg-[#FCEEF2]/60 opacity-65"
+                              : ""
+                          }`}
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="font-bold text-[#3B232B]">
-                                {lesson.title}
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
+                            <span
+                              title="Kéo để sắp xếp bài giảng"
+                              className="mt-1 cursor-grab text-[#8C5A68] hover:text-[#BE4B66]"
+                            >
+                              <GripVertical className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-bold text-[#3B232B]">
+                                  {lesson.title}
+                                </p>
+                                {lesson.isFreePreview ? (
+                                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                                    Học thử
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="mt-0.5 font-mono text-[12px] text-[#593D46]">
+                                Bunny ID: {lesson.bunnyVideoId || "chưa gắn"} ·{" "}
+                                {lesson.durationLabel}
+                                {lesson.keyFormulas.length > 0
+                                  ? ` · ${lesson.keyFormulas.length} công thức`
+                                  : ""}
+                                {lesson.attachmentName
+                                  ? ` · PDF: ${lesson.attachmentName}`
+                                  : ""}
                               </p>
-                              {lesson.isFreePreview ? (
-                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
-                                  Học thử
-                                </span>
-                              ) : null}
                             </div>
-                            <p className="mt-0.5 font-mono text-[12px] text-[#593D46]">
-                              Bunny ID: {lesson.bunnyVideoId || "chưa gắn"} ·{" "}
-                              {lesson.durationLabel}
-                              {lesson.keyFormulas.length > 0
-                                ? ` · ${lesson.keyFormulas.length} công thức`
-                                : ""}
-                              {lesson.attachmentName
-                                ? ` · PDF: ${lesson.attachmentName}`
-                                : ""}
-                            </p>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={lsIdx === 0}
+                              onClick={() =>
+                                moveLessonByOffset(chapter.id, lesson.id, -1)
+                              }
+                              className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                              title="Đưa bài lên"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={lsIdx === chapter.lessons.length - 1}
+                              onClick={() =>
+                                moveLessonByOffset(chapter.id, lesson.id, 1)
+                              }
+                              className="cursor-pointer rounded-lg p-1 text-[#593D46] hover:bg-[#FCEEF2] disabled:opacity-30"
+                              title="Đưa bài xuống"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -3607,6 +3830,15 @@ export function AdminDashboardClient() {
         backendConnected={backendConnected}
         onClose={() => setBulkImportStudentsOpen(false)}
         onImported={() => void reloadStudents()}
+        showToast={showToast}
+      />
+
+      <AdminBulkParentReportModal
+        open={bulkReportOpen}
+        courses={courses}
+        backendConnected={backendConnected}
+        onClose={() => setBulkReportOpen(false)}
+        onCreated={() => void reloadStudents()}
         showToast={showToast}
       />
 

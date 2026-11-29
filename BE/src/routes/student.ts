@@ -255,9 +255,13 @@ studentRouter.get("/courses/:slug", async (req, res) => {
       .map((p) => p.lessonId);
 
     const personalNotesMap: Record<string, string> = {};
+    const watchedSecMap: Record<string, number> = {};
     for (const row of progressRows) {
       if (row.personalNote) {
         personalNotesMap[row.lessonId] = row.personalNote;
+      }
+      if (row.watchedSec > 0) {
+        watchedSecMap[row.lessonId] = row.watchedSec;
       }
     }
 
@@ -305,6 +309,7 @@ studentRouter.get("/courses/:slug", async (req, res) => {
       },
       completedLessonIds,
       personalNotesMap,
+      watchedSecMap,
       watermark: {
         fullName: authUser.fullName,
         phone: authUser.phone || "",

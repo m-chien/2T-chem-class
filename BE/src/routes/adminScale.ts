@@ -5,6 +5,7 @@ import { z } from "zod";
 import { QuizPart } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { requireAdminRoleOnly } from "../lib/auth";
+import { expireStalePendingOrders } from "./payments";
 
 export const adminScaleRouter = Router();
 
@@ -294,6 +295,7 @@ adminScaleRouter.delete(
    ========================================================= */
 adminScaleRouter.get("/orders", requireAdminRoleOnly, async (_req, res) => {
   try {
+    await expireStalePendingOrders();
     const orders = await prisma.paymentOrder.findMany({
       orderBy: { createdAt: "desc" },
       take: 150,
@@ -311,6 +313,34 @@ adminScaleRouter.get("/orders", requireAdminRoleOnly, async (_req, res) => {
     res.status(500).json({ message: "Không thể tải danh sách đơn thanh toán." });
   }
 });
+
+adminScaleRouter.post(
+  "/orders/:id/cancel",
+  requireAdminRoleOnly,
+  async (req, res) => {
+    try {
+      const order = await prisma.paymentOrder.findUnique({
+        where: { id: String(req.params.id) },
+      });
+      if (!order) {
+        res.status(404).json({ message: "Không tìm thấy đơn thanh toán." });
+        return;
+      }
+      if (order.status !== "PENDING") {
+        res.status(400).json({ message: "Chỉ có thể hủy đơn đang chờ chuyển khoản." });
+        return;
+      }
+      const updatedOrder = await prisma.paymentOrder.update({
+        where: { id: order.id },
+        data: { status: "CANCELLED" },
+      });
+      res.json({ ok: true, order: updatedOrder, message: `Đã hủy đơn ${order.orderCode}.` });
+    } catch (err) {
+      console.error("POST /admin/orders/:id/cancel error:", err);
+      res.status(500).json({ message: "Không thể hủy đơn thanh toán." });
+    }
+  },
+);
 
 adminScaleRouter.post(
   "/orders/:id/confirm",
@@ -731,5 +761,201 @@ adminScaleRouter.post("/quizzes/:id/import-text", async (req, res) => {
   } catch (err) {
     console.error("POST /admin/quizzes/:id/import-text error:", err);
     res.status(500).json({ message: "Lỗi khi nhập câu hỏi hàng loạt." });
+  }
+});
+
+/* =========================================================
+   7. TẠO HÀNG LOẠT PHIẾU BÁO CÁO PHỤ HUYNH CHO CẢ LỚP
+   POST /api/admin/reports/bulk
+   ========================================================= */
+const bulkReportSchema = z.object({
+  courseSlug: z.string().trim().min(1),
+  monthLabel: z.string().trim().min(2).max(60),
+  teacherComment: z.string().trim().min(5).max(3000),
+  attendanceNote: z.string().trim().max(300).optional(),
+  targetGoal: z.string().trim().max(300).optional(),
+});
+
+adminScaleRouter.post("/reports/bulk", async (req, res) => {
+  try {
+    const parsed = bulkReportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: "Vui lòng chọn lớp, nhập Kỳ báo cáo và Nhận xét mẫu của Cô Thảo.",
+      });
+      return;
+    }
+
+    const course = await prisma.course.findUnique({
+      where: { slug: parsed.data.courseSlug },
+      include: {
+        chapters: {
+          include: {
+            lessons: { where: { isPublished: true }, select: { id: true } },
+          },
+        },
+        enrollments: {
+          where: { user: { role: "STUDENT", isActive: true } },
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                username: true,
+                phone: true,
+                parentPhone: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!course) {
+      res.status(404).json({ message: "Không tìm thấy khóa học." });
+      return;
+    }
+
+    const students = course.enrollments.map((e) => e.user);
+    if (students.length === 0) {
+      res.status(400).json({ message: "Khóa học này chưa có học sinh đang học." });
+      return;
+    }
+
+    const userIds = students.map((s) => s.id);
+    const courseLessonIds = course.chapters.flatMap((ch) =>
+      ch.lessons.map((l) => l.id),
+    );
+
+    const [progressRows, attemptRows] = await Promise.all([
+      prisma.lessonProgress.findMany({
+        where: { userId: { in: userIds }, isCompleted: true },
+        select: { userId: true, lessonId: true },
+      }),
+      prisma.quizAttempt.findMany({
+        where: { userId: { in: userIds } },
+        orderBy: { submittedAt: "desc" },
+        include: { quiz: { select: { title: true } } },
+      }),
+    ]);
+
+    const doneByUser = new Map<string, Set<string>>();
+    for (const row of progressRows) {
+      let set = doneByUser.get(row.userId);
+      if (!set) {
+        set = new Set();
+        doneByUser.set(row.userId, set);
+      }
+      set.add(row.lessonId);
+    }
+
+    const attemptsByUser = new Map<string, typeof attemptRows>();
+    for (const a of attemptRows) {
+      if (!a.userId) continue;
+      const arr = attemptsByUser.get(a.userId) || [];
+      arr.push(a);
+      attemptsByUser.set(a.userId, arr);
+    }
+
+    const createdReports: Array<{
+      id: string;
+      shareToken: string;
+      monthLabel: string;
+      studentId: string;
+      studentName: string;
+      phone: string;
+      parentPhone: string;
+      percent: number;
+      averageQuizScore: number | null;
+    }> = [];
+
+    for (const st of students) {
+      const doneSet = doneByUser.get(st.id) || new Set<string>();
+      const completed = courseLessonIds.filter((id) => doneSet.has(id)).length;
+      const total = courseLessonIds.length;
+      const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+      const userAttempts = attemptsByUser.get(st.id) || [];
+      const quizScores = userAttempts.slice(0, 8).map((a) => ({
+        quizTitle: a.quiz.title,
+        score: a.score,
+        maxScore: a.maxScore,
+        submittedAt: a.submittedAt.toISOString(),
+      }));
+
+      const byMonth = new Map<string, { sum: number; count: number }>();
+      for (const a of [...userAttempts].reverse()) {
+        const d = a.submittedAt;
+        const label = `T${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`;
+        const entry = byMonth.get(label) || { sum: 0, count: 0 };
+        entry.sum += a.score;
+        entry.count += 1;
+        byMonth.set(label, entry);
+      }
+      const monthlyTrend = Array.from(byMonth.entries())
+        .slice(-6)
+        .map(([month, v]) => ({
+          month,
+          avgScore: Math.round((v.sum / v.count) * 100) / 100,
+          attempts: v.count,
+        }));
+
+      const avgScore =
+        quizScores.length > 0
+          ? Math.round(
+              (quizScores.reduce((acc, q) => acc + q.score, 0) /
+                quizScores.length) *
+                100,
+            ) / 100
+          : null;
+
+      const shareToken = `ph_${crypto.randomBytes(8).toString("hex")}`;
+      const rep = await prisma.parentReport.create({
+        data: {
+          shareToken,
+          userId: st.id,
+          monthLabel: parsed.data.monthLabel,
+          teacherComment: parsed.data.teacherComment,
+          attendanceNote: parsed.data.attendanceNote || null,
+          targetGoal: parsed.data.targetGoal || null,
+          snapshotJson: {
+            courseProgress: [
+              {
+                courseTitle: course.title,
+                cohortTag: course.cohortTag || "",
+                completed,
+                total,
+                percent,
+              },
+            ],
+            quizScores,
+            monthlyTrend,
+            averageQuizScore: avgScore,
+            totalCompletedLessons: doneSet.size,
+          },
+        },
+      });
+
+      createdReports.push({
+        id: rep.id,
+        shareToken: rep.shareToken,
+        monthLabel: rep.monthLabel,
+        studentId: st.id,
+        studentName: st.fullName,
+        phone: st.phone || "",
+        parentPhone: st.parentPhone || "",
+        percent,
+        averageQuizScore: avgScore,
+      });
+    }
+
+    res.status(201).json({
+      count: createdReports.length,
+      courseTitle: course.title,
+      reports: createdReports,
+    });
+  } catch (err) {
+    console.error("POST /admin/reports/bulk error:", err);
+    res.status(500).json({ message: "Không thể tạo hàng loạt phiếu báo cáo." });
   }
 });

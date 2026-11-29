@@ -15,8 +15,14 @@ import type { DemoStudentSession, LmsLesson } from "@/data/lms-mock-data";
 interface BunnyWatermarkPlayerProps {
   lesson: LmsLesson;
   student: DemoStudentSession;
-  /** Khi gắn Bunny Stream thật ở Bước 2, truyền URL iframe Bunny Stream vào đây */
+  /** Khi gắn Bunny Stream thật, truyền URL iframe Bunny Stream vào đây */
   bunnyEmbedUrl?: string;
+  /** Mốc giây đã xem trước đó */
+  initialSec?: number;
+  /** Yêu cầu tua tới 1 mốc giây cụ thể (từ nút "Tiếp tục" hoặc bấm mốc phút Q&A) */
+  seekRequest?: { sec: number; nonce: number } | null;
+  /** Gọi định kỳ mỗi ~15 giây hoặc khi tua/dừng để lưu watchedSec lên BE */
+  onSaveProgressSec?: (sec: number) => void;
 }
 
 const WATERMARK_ZONES = [
@@ -40,18 +46,38 @@ export function BunnyWatermarkPlayer({
   lesson,
   student,
   bunnyEmbedUrl,
+  initialSec = 0,
+  seekRequest,
+  onSaveProgressSec,
 }: BunnyWatermarkPlayerProps) {
   const [zoneIndex, setZoneIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentSec, setCurrentSec] = useState(142);
+  const [currentSec, setCurrentSec] = useState(initialSec);
+  const [iframeSeekSec, setIframeSeekSec] = useState<number | null>(null);
   const [speedIndex, setSpeedIndex] = useState(0);
   const [muted, setMuted] = useState(false);
 
-  // Reset timeline subtly when changing lesson
+  // Reset timeline when changing lesson
   useEffect(() => {
     setCurrentSec(0);
+    setIframeSeekSec(null);
     setIsPlaying(false);
   }, [lesson.id]);
+
+  // Handle explicit seek requests (from Resume button or Q&A timestamp click)
+  useEffect(() => {
+    if (!seekRequest) return;
+    const clamped = Math.max(
+      0,
+      Math.min(Math.round(seekRequest.sec), Math.max(1, lesson.durationSec)),
+    );
+    setCurrentSec(clamped);
+    if (bunnyEmbedUrl) {
+      setIframeSeekSec(clamped);
+    } else {
+      setIsPlaying(true);
+    }
+  }, [seekRequest, lesson.durationSec, bunnyEmbedUrl]);
 
   // Dynamic Anti-Piracy Watermark: shifts smoothly every 4.2 seconds
   useEffect(() => {
@@ -73,6 +99,35 @@ export function BunnyWatermarkPlayer({
     return () => window.clearInterval(interval);
   }, [isPlaying, speedIndex, lesson.durationSec, bunnyEmbedUrl]);
 
+  // Track real elapsed viewing seconds when iframe is active (visible tab only)
+  useEffect(() => {
+    if (!bunnyEmbedUrl) return;
+    const interval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setCurrentSec((prev) =>
+        prev + 5 >= lesson.durationSec ? lesson.durationSec : prev + 5,
+      );
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [bunnyEmbedUrl, lesson.durationSec]);
+
+  // Periodically notify parent to persist watchedSec every 15 seconds
+  useEffect(() => {
+    if (!onSaveProgressSec) return;
+    const timer = window.setInterval(() => {
+      if (currentSec >= 5 && (isPlaying || Boolean(bunnyEmbedUrl))) {
+        onSaveProgressSec(Math.round(currentSec));
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [onSaveProgressSec, currentSec, isPlaying, bunnyEmbedUrl]);
+
+  const effectiveEmbedUrl = bunnyEmbedUrl
+    ? iframeSeekSec !== null
+      ? `${bunnyEmbedUrl}${bunnyEmbedUrl.includes("?") ? "&" : "?"}t=${iframeSeekSec}&autoplay=true`
+      : bunnyEmbedUrl
+    : undefined;
+
   const activeZone = WATERMARK_ZONES[zoneIndex];
   const progressPct = Math.min(
     100,
@@ -84,9 +139,10 @@ export function BunnyWatermarkPlayer({
     <div className="overflow-hidden rounded-[22px] border border-[rgba(190,75,102,0.2)] bg-[#1C1216] shadow-[0_18px_44px_-16px_rgba(59,35,43,0.3)]">
       {/* 16:9 Protected Video Stage */}
       <div className="relative aspect-video w-full overflow-hidden select-none">
-        {bunnyEmbedUrl ? (
+        {effectiveEmbedUrl ? (
           <iframe
-            src={bunnyEmbedUrl}
+            key={`${lesson.id}-${iframeSeekSec ?? "base"}`}
+            src={effectiveEmbedUrl}
             title={lesson.title}
             loading="lazy"
             allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
@@ -143,7 +199,11 @@ export function BunnyWatermarkPlayer({
                 min={0}
                 max={lesson.durationSec}
                 value={currentSec}
-                onChange={(e) => setCurrentSec(Number(e.target.value))}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setCurrentSec(val);
+                  if (onSaveProgressSec && val >= 5) onSaveProgressSec(Math.round(val));
+                }}
                 aria-label="Thanh thời lượng video"
                 className="h-1.5 w-full cursor-pointer accent-[#BE4B66]"
               />

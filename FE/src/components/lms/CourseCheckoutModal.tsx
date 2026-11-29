@@ -4,12 +4,15 @@ import { useEffect, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Loader2,
   MessageCircle,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   X,
+  XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
@@ -56,6 +59,9 @@ export function CourseCheckoutModal({
   onPaidSuccess,
 }: CourseCheckoutModalProps) {
   const [durationDays, setDurationDays] = useState<number>(30);
+  const [orderNonce, setOrderNonce] = useState<number>(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelledMsg, setCancelledMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<CheckoutOrderResponse | null>(null);
@@ -67,11 +73,13 @@ export function CourseCheckoutModal({
       setData(null);
       setPaid(false);
       setError(null);
+      setCancelledMsg(null);
       return;
     }
     let active = true;
     setLoading(true);
     setError(null);
+    setCancelledMsg(null);
     setPaid(false);
 
     apiFetch<CheckoutOrderResponse>("/api/payments/orders", {
@@ -97,7 +105,34 @@ export function CourseCheckoutModal({
     return () => {
       active = false;
     };
-  }, [course, durationDays]);
+  }, [course, durationDays, orderNonce]);
+
+  async function handleCancelOrder() {
+    if (!data || cancelling) return;
+    setCancelling(true);
+    try {
+      await apiFetch(
+        `/api/payments/orders/${encodeURIComponent(data.order.orderCode)}/cancel`,
+        { method: "POST" },
+      );
+      setCancelledMsg(`Đã hủy đơn ${data.order.orderCode}. Em có thể tạo mã QR mới bất kỳ lúc nào.`);
+      setData(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể hủy đơn lúc này.");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  async function handleRegenerateOrder() {
+    if (data && data.order.status === "PENDING") {
+      await apiFetch(
+        `/api/payments/orders/${encodeURIComponent(data.order.orderCode)}/cancel`,
+        { method: "POST" },
+      ).catch(() => null);
+    }
+    setOrderNonce((n) => n + 1);
+  }
 
   // Tự động kiểm tra trạng thái đơn hàng mỗi 4 giây khi đang mở QR
   useEffect(() => {
@@ -210,6 +245,20 @@ export function CourseCheckoutModal({
                 <div className="rounded-xl bg-rose-50 p-4 text-[13.5px] font-semibold text-[#A63A54]">
                   {error}
                 </div>
+              ) : cancelledMsg ? (
+                <div className="space-y-3 rounded-2xl border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] p-5 text-center">
+                  <p className="text-[14px] font-semibold text-[#593D46]">
+                    {cancelledMsg}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleRegenerateOrder()}
+                    className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2 text-[13.5px] font-bold text-white hover:bg-[#A63A54]"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>Tạo lại mã VietQR mới</span>
+                  </button>
+                </div>
               ) : data ? (
                 <>
                   <div className="flex flex-col items-center gap-4 rounded-2xl border border-[rgba(200,159,101,0.5)] bg-[#FAF3E3]/55 p-4 sm:flex-row sm:items-start">
@@ -300,6 +349,13 @@ export function CourseCheckoutModal({
                       </div>
 
                       <div className="flex items-start gap-1.5 text-[12px] font-medium text-[#593D46]">
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8C6530]" />
+                        <span>
+                          Mã đơn <strong>{data.order.orderCode}</strong> có hiệu lực trong <strong>24 giờ</strong> (tự động hết hạn nếu chưa chuyển khoản).
+                        </span>
+                      </div>
+
+                      <div className="flex items-start gap-1.5 text-[12px] font-medium text-[#593D46]">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                         <span>
                           {data.vietQr.webhookEnabled
@@ -308,6 +364,26 @@ export function CourseCheckoutModal({
                         </span>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRegenerateOrder()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-3.5 py-2 text-[12.5px] font-bold text-[#7C5725] hover:bg-[#F3E5C8]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Tạo lại mã QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => void handleCancelOrder()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-[12.5px] font-bold text-[#A63A54] hover:bg-rose-100 disabled:opacity-55"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>{cancelling ? "Đang hủy..." : "Hủy đơn này"}</span>
+                    </button>
                   </div>
 
                   <div className="flex flex-col gap-2 sm:flex-row">

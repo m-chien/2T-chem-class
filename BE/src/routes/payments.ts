@@ -7,6 +7,22 @@ import { notifyTelegram } from "../lib/telegram";
 
 export const paymentsRouter = Router();
 
+export const PENDING_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Tự động chuyển các đơn PENDING quá 24 giờ sang EXPIRED để bảng đơn hàng luôn gọn sạch.
+ */
+export async function expireStalePendingOrders() {
+  const cutoff = new Date(Date.now() - PENDING_ORDER_TTL_MS);
+  await prisma.paymentOrder.updateMany({
+    where: {
+      status: "PENDING",
+      createdAt: { lt: cutoff },
+    },
+    data: { status: "EXPIRED" },
+  });
+}
+
 function buildVietQrImageUrl(params: {
   bankBin: string;
   bankAccountNo: string;
@@ -79,6 +95,7 @@ const createOrderSchema = z.object({
 
 paymentsRouter.post("/orders", requireAuth, async (req, res) => {
   try {
+    await expireStalePendingOrders();
     const authUser = req.authUser!;
     const parsed = createOrderSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -155,6 +172,7 @@ paymentsRouter.post("/orders", requireAuth, async (req, res) => {
         durationDays: order.durationDays,
         status: order.status,
         createdAt: order.createdAt,
+        expiresAt: new Date(order.createdAt.getTime() + PENDING_ORDER_TTL_MS),
       },
       vietQr: {
         qrUrl,
@@ -179,6 +197,7 @@ paymentsRouter.post("/orders", requireAuth, async (req, res) => {
    ========================================================= */
 paymentsRouter.get("/orders/my", requireAuth, async (req, res) => {
   try {
+    await expireStalePendingOrders();
     const orders = await prisma.paymentOrder.findMany({
       where: { userId: req.authUser!.id },
       orderBy: { createdAt: "desc" },
@@ -198,6 +217,7 @@ paymentsRouter.get("/orders/my", requireAuth, async (req, res) => {
         status: o.status,
         paidAt: o.paidAt,
         createdAt: o.createdAt,
+        expiresAt: new Date(o.createdAt.getTime() + PENDING_ORDER_TTL_MS),
       })),
     });
   } catch (err) {
@@ -208,6 +228,7 @@ paymentsRouter.get("/orders/my", requireAuth, async (req, res) => {
 
 paymentsRouter.get("/orders/:orderCode", requireAuth, async (req, res) => {
   try {
+    await expireStalePendingOrders();
     const order = await prisma.paymentOrder.findUnique({
       where: { orderCode: String(req.params.orderCode).toUpperCase() },
       include: {
@@ -228,11 +249,48 @@ paymentsRouter.get("/orders/:orderCode", requireAuth, async (req, res) => {
         durationDays: order.durationDays,
         status: order.status,
         paidAt: order.paidAt,
+        createdAt: order.createdAt,
+        expiresAt: new Date(order.createdAt.getTime() + PENDING_ORDER_TTL_MS),
       },
     });
   } catch (err) {
     console.error("GET /payments/orders/:orderCode error:", err);
     res.status(500).json({ message: "Lỗi kiểm tra đơn hàng." });
+  }
+});
+
+/**
+ * POST /api/payments/orders/:orderCode/cancel
+ * Học sinh tự hủy đơn PENDING (vd muốn đổi gói ngày hoặc tạo lại mã QR mới).
+ */
+paymentsRouter.post("/orders/:orderCode/cancel", requireAuth, async (req, res) => {
+  try {
+    const orderCode = String(req.params.orderCode).toUpperCase();
+    const order = await prisma.paymentOrder.findUnique({
+      where: { orderCode },
+    });
+    if (!order || (order.userId !== req.authUser!.id && req.authUser!.role !== "ADMIN")) {
+      res.status(404).json({ message: "Không tìm thấy đơn thanh toán." });
+      return;
+    }
+    if (order.status !== "PENDING") {
+      res.status(400).json({
+        message: "Chỉ có thể hủy đơn đang ở trạng thái chờ chuyển khoản.",
+      });
+      return;
+    }
+    const updated = await prisma.paymentOrder.update({
+      where: { id: order.id },
+      data: { status: "CANCELLED" },
+    });
+    res.json({
+      ok: true,
+      order: { id: updated.id, orderCode: updated.orderCode, status: updated.status },
+      message: `Đã hủy đơn ${updated.orderCode}.`,
+    });
+  } catch (err) {
+    console.error("POST /payments/orders/:orderCode/cancel error:", err);
+    res.status(500).json({ message: "Không thể hủy đơn lúc này." });
   }
 });
 

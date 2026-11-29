@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Copy,
+  ExternalLink,
+  FileHeart,
   FileSpreadsheet,
   FileUp,
   KeyRound,
@@ -18,6 +20,7 @@ import {
   UserCog,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { LmsCourse } from "@/data/lms-mock-data";
@@ -187,6 +190,35 @@ export function AdminFinanceVoucherTab({
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lỗi xác nhận đơn.");
+    } finally {
+      setConfirmingId(null);
+    }
+  }
+
+  async function handleCancelOrder(order: AdminPaymentOrderItem) {
+    if (!backendConnected) {
+      onChangeOrders(
+        orders.map((o) =>
+          o.id === order.id ? { ...o, status: "CANCELLED" } : o,
+        ),
+      );
+      showToast(`Đã hủy đơn ${order.orderCode}.`);
+      return;
+    }
+    setConfirmingId(order.id);
+    try {
+      const res = await apiFetch<{ message?: string }>(
+        `/api/admin/orders/${order.id}/cancel`,
+        { method: "POST" },
+      );
+      onChangeOrders(
+        orders.map((o) =>
+          o.id === order.id ? { ...o, status: "CANCELLED" } : o,
+        ),
+      );
+      showToast(res.message || `Đã hủy đơn ${order.orderCode}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Lỗi hủy đơn.");
     } finally {
       setConfirmingId(null);
     }
@@ -376,7 +408,9 @@ export function AdminFinanceVoucherTab({
                         ? "✓ Đã mở khóa"
                         : order.status === "PENDING"
                           ? "Đang chờ CK"
-                          : order.status}
+                          : order.status === "EXPIRED"
+                            ? "Hết hạn (24h)"
+                            : "Đã hủy"}
                     </span>
                     <span className="text-[12px] font-semibold text-[#8C5A68]">
                       {fmtDateTime(order.createdAt)}
@@ -403,19 +437,30 @@ export function AdminFinanceVoucherTab({
                 </div>
 
                 {order.status === "PENDING" ? (
-                  <button
-                    type="button"
-                    disabled={confirmingId === order.id}
-                    onClick={() => void handleConfirmOrder(order)}
-                    className="btn-shimmer inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>
-                      {confirmingId === order.id
-                        ? "Đang mở khóa..."
-                        : "Xác nhận đã nhận tiền"}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={confirmingId === order.id}
+                      onClick={() => void handleConfirmOrder(order)}
+                      className="btn-shimmer inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>
+                        {confirmingId === order.id
+                          ? "Đang xử lý..."
+                          : "Xác nhận đã nhận tiền"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={confirmingId === order.id}
+                      onClick={() => void handleCancelOrder(order)}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-[12.5px] font-bold text-[#A63A54] hover:bg-rose-100 disabled:opacity-60"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Hủy đơn</span>
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-[12.5px] font-semibold text-emerald-700">
                     {order.paidAt ? `Thu lúc ${fmtDateTime(order.paidAt)}` : ""}
@@ -1360,6 +1405,317 @@ export function AdminBulkImportQuizModal({
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   5. MODAL TẠO HÀNG LOẠT PHIẾU BÁO CÁO PHỤ HUYNH CHO CẢ LỚP
+   ========================================================= */
+
+interface BulkCreatedReportItem {
+  id: string;
+  shareToken: string;
+  monthLabel: string;
+  studentId: string;
+  studentName: string;
+  phone: string;
+  parentPhone: string;
+  percent: number;
+  averageQuizScore: number | null;
+}
+
+export function AdminBulkParentReportModal({
+  open,
+  courses,
+  backendConnected,
+  onClose,
+  onCreated,
+  showToast,
+}: {
+  open: boolean;
+  courses: LmsCourse[];
+  backendConnected: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+  showToast: (msg: string) => void;
+}) {
+  const [courseSlug, setCourseSlug] = useState(courses[0]?.slug || "");
+  const [monthLabel, setMonthLabel] = useState(() => {
+    const now = new Date();
+    return `Tháng ${now.getMonth() + 1}/${now.getFullYear()}`;
+  });
+  const [teacherComment, setTeacherComment] = useState(
+    "Con theo bài khá đều đặn trong tháng vừa qua, nắm chắc kiến thức trọng tâm trên lớp. Phụ huynh nhắc con ôn thêm phần câu hỏi Đúng/Sai và hoàn thành đủ đề luyện 3 phần trên web nhé!",
+  );
+  const [attendanceNote, setAttendanceNote] = useState(
+    "Tham gia học đầy đủ và hoàn thành bài tập đúng hạn.",
+  );
+  const [targetGoal, setTargetGoal] = useState(
+    "Giữ vững phong độ 8.5–9+ và tăng tốc giải đề chuẩn Bộ GD.",
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [createdReports, setCreatedReports] = useState<BulkCreatedReportItem[]>(
+    [],
+  );
+
+  if (!open) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const targetSlug = courseSlug || courses[0]?.slug;
+    if (!targetSlug || submitting) return;
+    setSubmitting(true);
+    try {
+      if (backendConnected) {
+        const res = await apiFetch<{
+          count: number;
+          courseTitle: string;
+          reports: BulkCreatedReportItem[];
+        }>("/api/admin/reports/bulk", {
+          method: "POST",
+          body: JSON.stringify({
+            courseSlug: targetSlug,
+            monthLabel: monthLabel.trim(),
+            teacherComment: teacherComment.trim(),
+            attendanceNote: attendanceNote.trim() || undefined,
+            targetGoal: targetGoal.trim() || undefined,
+          }),
+        });
+        setCreatedReports(res.reports);
+        onCreated();
+        showToast(
+          `Đã tạo hàng loạt ${res.count} phiếu báo cáo tháng cho lớp "${res.courseTitle}"!`,
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Không thể tạo hàng loạt phiếu.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/45 p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="editorial-card max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[24px] bg-[#FFFDFB]">
+        <div className="flex items-center justify-between border-b border-[rgba(190,75,102,0.14)] bg-[#FCEEF2]/85 px-6 py-4">
+          <div className="flex items-center gap-2">
+            <FileHeart className="h-5 w-5 text-[#BE4B66]" />
+            <h3 className="font-sans text-[18px] font-bold text-[#3B232B]">
+              Tạo hàng loạt Phiếu báo cáo Phụ huynh cho cả lớp
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-full p-1 text-[#593D46] hover:bg-white"
+            aria-label="Đóng"
+          >
+            <X className="h-4.5 w-4.5" />
+          </button>
+        </div>
+
+        <div className="p-6">
+          {createdReports.length > 0 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <p className="text-[14.5px] font-bold text-emerald-900">
+                  ✓ Đã lập xong {createdReports.length} phiếu báo cáo kèm biểu đồ tiến bộ theo tháng!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const origin =
+                      typeof window !== "undefined"
+                        ? window.location.origin
+                        : "https://2t-chem-class.vercel.app";
+                    const txt = createdReports
+                      .map(
+                        (r, idx) =>
+                          `${idx + 1}. ${r.studentName}${r.parentPhone ? ` (PH: ${r.parentPhone})` : ""}: ${origin}/bao-cao/${r.shareToken}`,
+                      )
+                      .join("\n");
+                    navigator.clipboard?.writeText(txt);
+                    showToast("Đã copy toàn bộ link phiếu để gửi Zalo Phụ huynh!");
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#3B232B] px-3.5 py-2 text-[13px] font-bold text-white"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy toàn bộ link gửi Zalo</span>
+                </button>
+              </div>
+
+              <ul className="max-h-72 divide-y divide-[rgba(190,75,102,0.12)] overflow-y-auto rounded-xl border border-[rgba(190,75,102,0.16)] bg-[#FCF9F7]">
+                {createdReports.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]"
+                  >
+                    <div>
+                      <p className="font-bold text-[#3B232B]">{r.studentName}</p>
+                      <p className="text-[12px] font-medium text-[#593D46]">
+                        Tiến độ: {r.percent}%
+                        {r.averageQuizScore !== null
+                          ? ` · Điểm TB: ${r.averageQuizScore}/10`
+                          : ""}
+                        {r.parentPhone ? ` · SĐT PH: ${r.parentPhone}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}/bao-cao/${r.shareToken}`;
+                          navigator.clipboard?.writeText(url);
+                          showToast(`Đã copy link phiếu của ${r.studentName}!`);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#3B232B] px-2.5 py-1 text-[11.5px] font-bold text-white"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Copy</span>
+                      </button>
+                      <a
+                        href={`/bao-cao/${r.shareToken}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#BE4B66] px-2.5 py-1 text-[11.5px] font-bold text-white"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Mở</span>
+                      </a>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreatedReports([])}
+                  className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-4 py-2 text-[13.5px] font-bold text-[#593D46]"
+                >
+                  Tạo cho lớp khác
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="cursor-pointer rounded-xl bg-[#BE4B66] px-5 py-2 text-[13.5px] font-bold text-white"
+                >
+                  Xong
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <p className="text-[13.5px] leading-relaxed font-medium text-[#593D46]">
+                Hệ thống sẽ tự động kéo <strong>% hoàn thành video</strong>,{" "}
+                <strong>điểm luyện đề 3 phần</strong> và{" "}
+                <strong>biểu đồ cột tiến bộ theo từng tháng</strong> của riêng từng học sinh trong lớp đã chọn để lập phiếu trong 1 chạm.
+              </p>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Chọn lớp / khóa học *
+                  </label>
+                  <select
+                    value={courseSlug || courses[0]?.slug || ""}
+                    onChange={(e) => setCourseSlug(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2.5 text-[13.5px] font-semibold text-[#3B232B]"
+                  >
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.slug}>
+                        {c.cohortTag} — {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Kỳ báo cáo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={monthLabel}
+                    onChange={(e) => setMonthLabel(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-semibold text-[#3B232B]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-bold text-[#3B232B]">
+                  Nhận xét chung của Cô Thảo cho cả lớp *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={teacherComment}
+                  onChange={(e) => setTeacherComment(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] p-3 text-[13.5px] font-medium text-[#3B232B]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Ghi chú chuyên cần
+                  </label>
+                  <input
+                    type="text"
+                    value={attendanceNote}
+                    onChange={(e) => setAttendanceNote(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Mục tiêu tháng tới
+                  </label>
+                  <input
+                    type="text"
+                    value={targetGoal}
+                    onChange={(e) => setTargetGoal(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-4 py-2 text-[13.5px] font-bold text-[#593D46]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-white hover:bg-[#A63A54] disabled:opacity-60"
+                >
+                  <FileHeart className="h-4 w-4" />
+                  <span>
+                    {submitting
+                      ? "Đang tổng hợp & tạo phiếu..."
+                      : "Tạo hàng loạt phiếu cho cả lớp"}
+                  </span>
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

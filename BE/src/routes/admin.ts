@@ -646,7 +646,7 @@ adminRouter.post("/students/:id/reports", async (req, res) => {
         prisma.quizAttempt.findMany({
           where: { userId },
           orderBy: { submittedAt: "desc" },
-          take: 8,
+          take: 60,
           include: { quiz: { select: { title: true, grade: true } } },
         }),
       ]);
@@ -672,12 +672,30 @@ adminRouter.post("/students/:id/reports", async (req, res) => {
       };
     });
 
-    const quizScores = recentAttempts.map((a) => ({
+    const quizScores = recentAttempts.slice(0, 8).map((a) => ({
       quizTitle: a.quiz.title,
       score: a.score,
       maxScore: a.maxScore,
       submittedAt: a.submittedAt.toISOString(),
     }));
+
+    // Biểu đồ cột tiến bộ điểm trung bình theo từng tháng (tối đa 6 tháng gần nhất)
+    const byMonth = new Map<string, { sum: number; count: number }>();
+    for (const a of [...recentAttempts].reverse()) {
+      const d = a.submittedAt;
+      const label = `T${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`;
+      const entry = byMonth.get(label) || { sum: 0, count: 0 };
+      entry.sum += a.score;
+      entry.count += 1;
+      byMonth.set(label, entry);
+    }
+    const monthlyTrend = Array.from(byMonth.entries())
+      .slice(-6)
+      .map(([month, v]) => ({
+        month,
+        avgScore: Math.round((v.sum / v.count) * 100) / 100,
+        attempts: v.count,
+      }));
 
     const avgScore =
       quizScores.length > 0
@@ -701,6 +719,7 @@ adminRouter.post("/students/:id/reports", async (req, res) => {
         snapshotJson: {
           courseProgress,
           quizScores,
+          monthlyTrend,
           averageQuizScore: avgScore,
           totalCompletedLessons: doneSet.size,
         },
@@ -914,6 +933,54 @@ adminRouter.patch("/chapters/:id", async (req, res) => {
   } catch (err) {
     console.error("PATCH /admin/chapters/:id error:", err);
     res.status(500).json({ message: "Không thể sửa tên chương." });
+  }
+});
+
+const reorderSchema = z.object({
+  orderedIds: z.array(z.string().min(1)).min(1),
+});
+
+adminRouter.patch("/courses/:courseId/chapters/reorder", async (req, res) => {
+  try {
+    const parsed = reorderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Danh sách thứ tự chương không hợp lệ." });
+      return;
+    }
+    await prisma.$transaction(
+      parsed.data.orderedIds.map((id, index) =>
+        prisma.chapter.updateMany({
+          where: { id, courseId: String(req.params.courseId) },
+          data: { sortOrder: index + 1 },
+        }),
+      ),
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("PATCH /admin/courses/:courseId/chapters/reorder error:", err);
+    res.status(500).json({ message: "Không thể sắp xếp lại thứ tự chương." });
+  }
+});
+
+adminRouter.patch("/chapters/:chapterId/lessons/reorder", async (req, res) => {
+  try {
+    const parsed = reorderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Danh sách thứ tự bài giảng không hợp lệ." });
+      return;
+    }
+    await prisma.$transaction(
+      parsed.data.orderedIds.map((id, index) =>
+        prisma.lesson.updateMany({
+          where: { id, chapterId: String(req.params.chapterId) },
+          data: { sortOrder: index + 1 },
+        }),
+      ),
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("PATCH /admin/chapters/:chapterId/lessons/reorder error:", err);
+    res.status(500).json({ message: "Không thể sắp xếp lại thứ tự bài giảng." });
   }
 });
 
@@ -1333,6 +1400,65 @@ adminRouter.post("/quizzes/:id/questions", async (req, res) => {
   } catch (err) {
     console.error("POST /admin/quizzes/:id/questions error:", err);
     res.status(500).json({ message: "Không thể thêm câu hỏi." });
+  }
+});
+
+adminRouter.patch("/quiz-questions/:id", async (req, res) => {
+  try {
+    const parsed = createQuizQuestionSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Dữ liệu cập nhật câu hỏi không hợp lệ." });
+      return;
+    }
+    const question = await prisma.quizQuestion.update({
+      where: { id: String(req.params.id) },
+      data: {
+        ...(parsed.data.part !== undefined ? { part: parsed.data.part } : {}),
+        ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
+        ...(parsed.data.imageUrl !== undefined
+          ? { imageUrl: parsed.data.imageUrl || null }
+          : {}),
+        ...(parsed.data.optionsJson !== undefined
+          ? { optionsJson: parsed.data.optionsJson as object }
+          : {}),
+        ...(parsed.data.correctAnswer !== undefined
+          ? { correctAnswer: parsed.data.correctAnswer || null }
+          : {}),
+        ...(parsed.data.explanation !== undefined
+          ? { explanation: parsed.data.explanation || null }
+          : {}),
+        ...(parsed.data.explanationImageUrl !== undefined
+          ? { explanationImageUrl: parsed.data.explanationImageUrl || null }
+          : {}),
+        ...(parsed.data.points !== undefined ? { points: parsed.data.points } : {}),
+      },
+    });
+    res.json({ question });
+  } catch (err) {
+    console.error("PATCH /admin/quiz-questions/:id error:", err);
+    res.status(500).json({ message: "Không thể cập nhật câu hỏi." });
+  }
+});
+
+adminRouter.patch("/quizzes/:quizId/questions/reorder", async (req, res) => {
+  try {
+    const parsed = reorderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Danh sách thứ tự câu hỏi không hợp lệ." });
+      return;
+    }
+    await prisma.$transaction(
+      parsed.data.orderedIds.map((id, index) =>
+        prisma.quizQuestion.updateMany({
+          where: { id, quizId: String(req.params.quizId) },
+          data: { sortOrder: index + 1 },
+        }),
+      ),
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("PATCH /admin/quizzes/:quizId/questions/reorder error:", err);
+    res.status(500).json({ message: "Không thể sắp xếp lại thứ tự câu hỏi." });
   }
 });
 
