@@ -35,6 +35,7 @@ export function LoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const reason = searchParams.get("reason");
+  const nextPath = searchParams.get("next");
 
   const [mode, setMode] = useState<AuthMode>("login");
 
@@ -95,6 +96,15 @@ export function LoginClient() {
       localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify(user));
     } catch {
       // Ignore storage error
+    }
+    if (
+      nextPath &&
+      nextPath.startsWith("/") &&
+      !nextPath.startsWith("//") &&
+      nextPath !== "/login"
+    ) {
+      router.push(nextPath);
+      return;
     }
     router.push(
       user.role === "ADMIN" || user.role === "TEACHER_ASSISTANT"

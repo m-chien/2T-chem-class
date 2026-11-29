@@ -53,6 +53,16 @@ interface ProfileOrder {
   createdAt: string;
 }
 
+interface ProfileQuizAttempt {
+  id: string;
+  quizTitle: string;
+  quizSlug: string;
+  score: number;
+  maxScore: number;
+  durationSec: number;
+  submittedAt: string;
+}
+
 interface StudentProfileData {
   id: string;
   username: string;
@@ -79,6 +89,7 @@ interface StudentProfileData {
     quizAttemptsCount: number;
     averageQuizScore: number | null;
   };
+  recentQuizAttempts?: ProfileQuizAttempt[];
   recentOrders: ProfileOrder[];
 }
 
@@ -638,6 +649,70 @@ export function StudentProfileClient() {
                 <span>{savingPassword ? "Đang cập nhật..." : "Cập nhật mật khẩu"}</span>
               </button>
             </form>
+
+            {/* Recent Quiz Attempts History */}
+            <section className="editorial-card rounded-[24px] bg-[#FFFDFB] p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-sans text-[17px] font-bold text-[#3B232B]">
+                  <Award className="h-4.5 w-4.5 text-[#C89F65]" />
+                  <span>
+                    Lịch sử luyện đề 3 phần ({profile.recentQuizAttempts?.length ?? 0})
+                  </span>
+                </h2>
+                <Link
+                  href="/luyen-de"
+                  className="text-[13px] font-bold text-[#A63A54] hover:underline"
+                >
+                  Luyện đề ngay →
+                </Link>
+              </div>
+
+              {!profile.recentQuizAttempts ||
+              profile.recentQuizAttempts.length === 0 ? (
+                <p className="mt-3 rounded-xl bg-[#FCF9F7] px-4 py-3 text-[13.5px] font-medium text-[#593D46]">
+                  Em chưa nộp bài luyện đề nào. Hãy vào{" "}
+                  <Link href="/luyen-de" className="font-bold text-[#A63A54] underline">
+                    Phòng luyện đề 3 phần
+                  </Link>{" "}
+                  để thi thử và lưu điểm tự động vào hồ sơ nhé!
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-[rgba(190,75,102,0.12)]">
+                  {profile.recentQuizAttempts.map((att) => (
+                    <li
+                      key={att.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13.5px]"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          href={`/luyen-de/${att.quizSlug}`}
+                          className="font-bold text-[#3B232B] hover:text-[#BE4B66]"
+                        >
+                          {att.quizTitle}
+                        </Link>
+                        <p className="text-[12.5px] font-medium text-[#593D46]">
+                          Nộp lúc {fmtDateTime(att.submittedAt)}
+                          {att.durationSec > 0
+                            ? ` · ${Math.max(1, Math.round(att.durationSec / 60))} phút`
+                            : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-3 py-1 font-mono text-[13px] font-bold ${
+                          att.score >= 8
+                            ? "bg-emerald-50 text-emerald-700"
+                            : att.score >= 5
+                              ? "bg-[#FAF3E3] text-[#7C5725]"
+                              : "bg-rose-50 text-[#A63A54]"
+                        }`}
+                      >
+                        {att.score}/{att.maxScore}đ
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
             {/* Payment Order History */}
             <section className="editorial-card rounded-[24px] bg-[#FFFDFB] p-5 sm:p-6">

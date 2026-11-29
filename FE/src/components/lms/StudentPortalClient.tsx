@@ -62,6 +62,7 @@ interface ApiPortalCourse {
       title: string;
       durationLabel?: string | null;
       durationSec?: number | null;
+      isFreePreview?: boolean;
     }>;
   }>;
 }
@@ -123,6 +124,7 @@ function mapApiCourseToLms(c: ApiPortalCourse): PortalCourseWithExpiry {
         bunnyVideoId: "",
         summary: "",
         keyFormulas: [],
+        isFreePreview: Boolean(ls.isFreePreview),
       })),
     })),
   };
@@ -655,6 +657,17 @@ export function StudentPortalClient() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {course.chapters.some((ch) =>
+                      ch.lessons.some((ls) => ls.isFreePreview),
+                    ) ? (
+                      <Link
+                        href={`/hoc-tap/${course.slug}`}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-[13px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100 sm:text-[13.5px]"
+                      >
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Học thử miễn phí</span>
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() =>

@@ -16,6 +16,7 @@ import {
   MessageCircle,
   NotebookPen,
   PlayCircle,
+  QrCode,
   Save,
   Send,
 } from "lucide-react";
@@ -33,6 +34,8 @@ import type { VietQrConfig } from "@/lib/vietqr";
 import { PortalHeader } from "@/components/lms/PortalHeader";
 import { BunnyWatermarkPlayer } from "@/components/lms/BunnyWatermarkPlayer";
 import { VietQrCard } from "@/components/lms/VietQrCard";
+import { CourseCheckoutModal } from "@/components/lms/CourseCheckoutModal";
+import { ChemText } from "@/components/quiz/ChemText";
 
 interface LessonQaItem {
   id: string;
@@ -66,6 +69,7 @@ interface ClassroomApiResponse {
     grade: string;
     cohortTag?: string | null;
     schedule?: string | null;
+    isPreviewOnly?: boolean;
     chapters: Array<{
       id: string;
       title: string;
@@ -80,6 +84,8 @@ interface ClassroomApiResponse {
         embedUrl?: string | null;
         attachmentUrl?: string | null;
         attachmentName?: string | null;
+        isFreePreview?: boolean;
+        isLocked?: boolean;
       }>;
     }>;
   };
@@ -99,8 +105,12 @@ export function CourseClassroomClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedLessonId = searchParams.get("lesson");
+  const requestedTab = searchParams.get("tab");
 
   const [course, setCourse] = useState<LmsCourse | null>(fallbackCourse);
+  const [isPreviewOnly, setIsPreviewOnly] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [loadingCourse, setLoadingCourse] = useState(!fallbackCourse);
   const [notEnrolledMessage, setNotEnrolledMessage] = useState<string | null>(
     null,
@@ -197,6 +207,8 @@ export function CourseClassroomClient({
               keyFormulas: Array.isArray(ls.keyFormulas) ? ls.keyFormulas : [],
               attachmentUrl: ls.attachmentUrl ?? null,
               attachmentName: ls.attachmentName || undefined,
+              isFreePreview: Boolean(ls.isFreePreview),
+              isLocked: Boolean(ls.isLocked),
             })),
           })),
         };
@@ -208,6 +220,7 @@ export function CourseClassroomClient({
           username: data.watermark.username || meRes.user.username,
         });
         setCourse(mappedCourse);
+        setIsPreviewOnly(Boolean(data.course.isPreviewOnly));
         setCompletedIds(data.completedLessonIds);
         setNotesMap(data.personalNotesMap);
         setOpenChapters(
@@ -287,7 +300,7 @@ export function CourseClassroomClient({
     return () => {
       active = false;
     };
-  }, [slug, fallbackCourse, handleAuthRedirect]);
+  }, [slug, fallbackCourse, handleAuthRedirect, reloadTick]);
 
   const flatLessons = useMemo(
     () =>
@@ -305,12 +318,23 @@ export function CourseClassroomClient({
 
   useEffect(() => {
     if (flatLessons.length === 0) return;
+    if (requestedLessonId) {
+      const fromUrl = flatLessons.find((l) => l.id === requestedLessonId);
+      if (fromUrl) {
+        setActiveLessonId(fromUrl.id);
+        if (requestedTab === "ask" || requestedTab === "notes" || requestedTab === "summary") {
+          setActiveTab(requestedTab);
+        }
+        return;
+      }
+    }
     setActiveLessonId((prev) => {
       if (prev && flatLessons.some((l) => l.id === prev)) return prev;
-      const fromUrl = flatLessons.find((l) => l.id === requestedLessonId);
-      return (fromUrl ?? flatLessons[0]).id;
+      const firstUnlocked =
+        flatLessons.find((l) => !l.isLocked) ?? flatLessons[0];
+      return firstUnlocked.id;
     });
-  }, [flatLessons, requestedLessonId]);
+  }, [flatLessons, requestedLessonId, requestedTab]);
 
   useEffect(() => {
     setPdfNotice(false);
@@ -625,15 +649,68 @@ export function CourseClassroomClient({
           </span>
         </div>
 
+        {/* Free Preview Banner when student is trying out free lessons */}
+        {isPreviewOnly ? (
+          <div className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border border-[rgba(200,159,101,0.55)] bg-gradient-to-r from-[#FAF3E3] via-[#FFFDFB] to-[#FDF2F5] px-5 py-3.5 sm:flex-row sm:items-center">
+            <p className="text-[13.5px] font-medium text-[#3B232B]">
+              <strong className="font-bold text-[#A63A54]">
+                Chế độ Học thử miễn phí:
+              </strong>{" "}
+              Em đang xem trước các bài học thử của khóa này. Mở khóa toàn bộ video HD, PDF &amp; Hỏi bài 1–1 ngay bằng VietQR!
+            </p>
+            <button
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="btn-shimmer inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-4 py-2 text-[13.5px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+            >
+              <QrCode className="h-4 w-4" aria-hidden="true" />
+              <span>Mở khóa toàn bộ</span>
+            </button>
+          </div>
+        ) : null}
+
         {/* MAIN 8 : 4 THEATER CLASSROOM LAYOUT */}
         <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-12">
           {/* LEFT STAGE (8 cols): Watermarked Video Player + Lesson Details */}
           <div className="lg:col-span-8">
-            <BunnyWatermarkPlayer
-              lesson={activeLesson}
-              student={session}
-              bunnyEmbedUrl={activeLesson.embedUrl ?? undefined}
-            />
+            {activeLesson.isLocked ? (
+              <div className="flex aspect-video w-full flex-col items-center justify-center rounded-[22px] border border-[rgba(190,75,102,0.22)] bg-gradient-to-br from-[#2B171E] via-[#1C1216] to-[#26161C] p-6 text-center text-[#FFFDFB] shadow-[0_18px_44px_-16px_rgba(59,35,43,0.3)]">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-[#FAF3E3]">
+                  <Lock className="h-7 w-7" aria-hidden="true" />
+                </span>
+                <h2 className="mt-4 font-serif text-[20px] font-bold sm:text-[24px]">
+                  Bài giảng dành cho học viên chính thức
+                </h2>
+                <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-[#F3DFE5] sm:text-[14.5px]">
+                  Bài &ldquo;{activeLesson.title}&rdquo; cần kích hoạt khóa học để mở xem video HD 1080p, tải phiếu bài tập PDF và hỏi bài Cô Thảo.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutOpen(true)}
+                    className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-white hover:bg-[#A63A54]"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    <span>Mở khóa VietQR ngay</span>
+                  </button>
+                  <a
+                    href={MAGIC_STATIONS.direct.zalo}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-[14px] font-bold text-[#FAF3E3] hover:bg-white/15"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Nhắn Zalo Cô Thảo</span>
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <BunnyWatermarkPlayer
+                lesson={activeLesson}
+                student={session}
+                bunnyEmbedUrl={activeLesson.embedUrl ?? undefined}
+              />
+            )}
 
             {/* Lesson Title + Complete Button + Prev/Next */}
             <div className="mt-5 flex flex-col justify-between gap-4 border-b border-[rgba(190,75,102,0.14)] pb-5 sm:flex-row sm:items-start">
@@ -739,7 +816,7 @@ export function CourseClassroomClient({
                               key={formula}
                               className="text-[14.5px] leading-relaxed font-semibold text-[#3B232B]"
                             >
-                              ✦ {formula}
+                              ✦ <ChemText text={formula} />
                             </li>
                           ))}
                         </ul>
@@ -1102,7 +1179,12 @@ export function CourseClassroomClient({
                                       : "bg-[#FFFDFB] text-[#593D46] hover:bg-[#FDF6F8]"
                                   }`}
                                 >
-                                  {done ? (
+                                  {lesson.isLocked ? (
+                                    <Lock
+                                      className="mt-0.5 h-4 w-4 shrink-0 text-[#8C5A68]/65"
+                                      aria-hidden="true"
+                                    />
+                                  ) : done ? (
                                     <CheckCircle2
                                       className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-600"
                                       aria-hidden="true"
@@ -1128,8 +1210,13 @@ export function CourseClassroomClient({
                                     >
                                       {lesson.title}
                                     </p>
-                                    <div className="mt-1 flex items-center gap-2 text-[12px] font-medium text-[#593D46]">
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-[#593D46]">
                                       <span>{lesson.durationLabel}</span>
+                                      {lesson.isFreePreview ? (
+                                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                                          Học thử
+                                        </span>
+                                      ) : null}
                                       {lesson.attachmentName || lesson.attachmentUrl ? (
                                         <span className="rounded bg-[#FAF3E3] px-1.5 py-0.5 text-[11px] font-bold text-[#7C5725]">
                                           Có PDF
@@ -1151,6 +1238,19 @@ export function CourseClassroomClient({
           </aside>
         </div>
       </main>
+
+      <CourseCheckoutModal
+        course={
+          checkoutOpen && course
+            ? { id: course.id, title: course.title, slug: course.slug }
+            : null
+        }
+        onClose={() => setCheckoutOpen(false)}
+        onPaidSuccess={() => {
+          setCheckoutOpen(false);
+          setReloadTick((t) => t + 1);
+        }}
+      />
     </div>
   );
 }

@@ -40,6 +40,7 @@ studentRouter.get("/courses", async (req, res) => {
                     title: true,
                     durationLabel: true,
                     durationSec: true,
+                    isFreePreview: true,
                   },
                 },
               },
@@ -79,14 +80,15 @@ studentRouter.get("/courses", async (req, res) => {
     const enrollmentMap = new Map(
       enrollments.map((e) => [e.courseId, e.expiresAt]),
     );
-    const isAdmin = authUser.role === "ADMIN";
+    const isStaff =
+      authUser.role === "ADMIN" || authUser.role === "TEACHER_ASSISTANT";
 
     const enrolledCourses = [];
     const expiredCourses = [];
     const lockedCourses = [];
 
     for (const c of allCourses) {
-      if (isAdmin) {
+      if (isStaff) {
         enrolledCourses.push({
           ...c,
           expiresAt: null,
@@ -185,7 +187,15 @@ studentRouter.get("/courses/:slug", async (req, res) => {
     }
 
     let expiresAt: Date | null = null;
-    if (authUser.role !== "ADMIN") {
+    let isPreviewOnly = false;
+    const isStaff =
+      authUser.role === "ADMIN" || authUser.role === "TEACHER_ASSISTANT";
+
+    const hasFreePreviewLessons = course.chapters.some((ch) =>
+      ch.lessons.some((l) => l.isFreePreview),
+    );
+
+    if (!isStaff) {
       const enrollment = await prisma.enrollment.findUnique({
         where: {
           userId_courseId: {
@@ -196,32 +206,36 @@ studentRouter.get("/courses/:slug", async (req, res) => {
       });
 
       if (!enrollment) {
-        res.status(403).json({
-          code: "NOT_ENROLLED",
-          message:
-            "Tài khoản của em chưa được mở quyền khóa học này. Vui lòng nhắn Zalo Cô Thảo (0778 666 762) nhé!",
-        });
-        return;
-      }
-
-      expiresAt = enrollment.expiresAt;
-      if (expiresAt && expiresAt.getTime() < Date.now()) {
-        res.status(403).json({
-          code: "ENROLLMENT_EXPIRED",
-          message: `Khóa học "${course.title}" đã hết hạn học phí. Em gia hạn qua mã VietQR bên dưới hoặc nhắn Zalo Cô Thảo để mở lại ngay nhé!`,
-          courseTitle: course.title,
-          expiresAt,
-          vietQrConfig: {
-            bankBin: siteConfig?.bankBin || "970422",
-            bankName: siteConfig?.bankName || "MB Bank",
-            bankAccountNo: siteConfig?.bankAccountNo || "",
-            bankAccountName: siteConfig?.bankAccountName || "HUYNH THI THU THAO",
-            tuitionNote: siteConfig?.tuitionNote || "HP 2TChem",
-            hotlineDisplay: siteConfig?.hotlineDisplay || "0778 666 762",
-            zaloUrl: siteConfig?.zaloUrl || "https://zalo.me/0778666762",
-          },
-        });
-        return;
+        if (hasFreePreviewLessons) {
+          isPreviewOnly = true;
+        } else {
+          res.status(403).json({
+            code: "NOT_ENROLLED",
+            message:
+              "Tài khoản của em chưa được mở quyền khóa học này. Em có thể mở khóa nhanh bằng VietQR tại Cổng học tập hoặc nhắn Zalo Cô Thảo (0778 666 762) nhé!",
+          });
+          return;
+        }
+      } else {
+        expiresAt = enrollment.expiresAt;
+        if (expiresAt && expiresAt.getTime() < Date.now()) {
+          res.status(403).json({
+            code: "ENROLLMENT_EXPIRED",
+            message: `Khóa học "${course.title}" đã hết hạn học phí. Em gia hạn qua mã VietQR bên dưới hoặc nhắn Zalo Cô Thảo để mở lại ngay nhé!`,
+            courseTitle: course.title,
+            expiresAt,
+            vietQrConfig: {
+              bankBin: siteConfig?.bankBin || "970422",
+              bankName: siteConfig?.bankName || "MB Bank",
+              bankAccountNo: siteConfig?.bankAccountNo || "",
+              bankAccountName: siteConfig?.bankAccountName || "HUYNH THI THU THAO",
+              tuitionNote: siteConfig?.tuitionNote || "HP 2TChem",
+              hotlineDisplay: siteConfig?.hotlineDisplay || "0778 666 762",
+              zaloUrl: siteConfig?.zaloUrl || "https://zalo.me/0778666762",
+            },
+          });
+          return;
+        }
       }
     }
 
@@ -249,18 +263,23 @@ studentRouter.get("/courses/:slug", async (req, res) => {
 
     const chaptersWithEmbed = course.chapters.map((ch) => ({
       ...ch,
-      lessons: ch.lessons.map((lesson) => ({
-        id: lesson.id,
-        title: lesson.title,
-        description: lesson.description,
-        keyFormulas: lesson.keyFormulas,
-        durationSec: lesson.durationSec,
-        durationLabel: lesson.durationLabel || "40:00",
-        bunnyVideoId: lesson.bunnyVideoId,
-        embedUrl: buildBunnyEmbedUrl(lesson),
-        attachmentUrl: lesson.attachmentUrl,
-        attachmentName: lesson.attachmentName,
-      })),
+      lessons: ch.lessons.map((lesson) => {
+        const locked = isPreviewOnly && !lesson.isFreePreview;
+        return {
+          id: lesson.id,
+          title: lesson.title,
+          description: lesson.description,
+          keyFormulas: locked ? [] : lesson.keyFormulas,
+          durationSec: lesson.durationSec,
+          durationLabel: lesson.durationLabel || "40:00",
+          bunnyVideoId: locked ? null : lesson.bunnyVideoId,
+          embedUrl: locked ? null : buildBunnyEmbedUrl(lesson),
+          attachmentUrl: locked ? null : lesson.attachmentUrl,
+          attachmentName: locked ? null : lesson.attachmentName,
+          isFreePreview: lesson.isFreePreview,
+          isLocked: locked,
+        };
+      }),
     }));
 
     const daysRemaining = expiresAt
@@ -278,8 +297,10 @@ studentRouter.get("/courses/:slug", async (req, res) => {
         grade: course.grade,
         cohortTag: course.cohortTag,
         schedule: course.schedule,
+        price: course.price,
         expiresAt,
         daysRemaining,
+        isPreviewOnly,
         chapters: chaptersWithEmbed,
       },
       completedLessonIds,
@@ -357,7 +378,7 @@ studentRouter.post("/lessons/:lessonId/progress", async (req, res) => {
    ========================================================= */
 
 studentRouter.post(
-  "/upload-question-image",
+  ["/upload-question-image", "/upload"],
   uploadImageOnlyMiddleware.single("file"),
   async (req, res) => {
     try {
@@ -566,6 +587,15 @@ studentRouter.get("/profile", async (req, res) => {
           quizAttemptsCount: quizAttempts.length,
           averageQuizScore: avgScore,
         },
+        recentQuizAttempts: quizAttempts.map((a) => ({
+          id: a.id,
+          quizTitle: a.quiz.title,
+          quizSlug: a.quiz.slug,
+          score: a.score,
+          maxScore: a.maxScore,
+          durationSec: a.durationSec,
+          submittedAt: a.submittedAt,
+        })),
         recentOrders: recentOrders.map((o) => ({
           id: o.id,
           orderCode: o.orderCode,

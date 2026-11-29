@@ -53,6 +53,7 @@ export interface EnchantedScrollExam {
   description: string;
   isFeatured: boolean;
   pdfUrl?: string | null;
+  downloadCount?: number;
 }
 
 export interface StickyNoteFeedback {

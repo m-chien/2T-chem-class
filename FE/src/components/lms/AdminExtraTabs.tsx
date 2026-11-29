@@ -936,9 +936,17 @@ export function AdminQuizzesTab({
                 required
                 value={qPrompt}
                 onChange={(e) => setQPrompt(e.target.value)}
-                placeholder="Nhập đề bài câu hỏi..."
+                placeholder="Nhập đề bài câu hỏi... (hỗ trợ công thức H2SO4, Fe^{3+}, <=>)"
                 className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] p-3 text-[14px] font-medium text-[#3B232B]"
               />
+              {qPrompt.trim() ? (
+                <div className="rounded-xl border border-[rgba(200,159,101,0.35)] bg-[#FAF3E3]/55 px-3.5 py-2 text-[13.5px] font-medium text-[#3B232B]">
+                  <span className="mr-1.5 text-[11.5px] font-bold text-[#7C5725] uppercase">
+                    Xem trước công thức:
+                  </span>
+                  <ChemText text={qPrompt} />
+                </div>
+              ) : null}
 
               {qPart === "PART_1_MCQ" ? (
                 <div className="space-y-2.5">

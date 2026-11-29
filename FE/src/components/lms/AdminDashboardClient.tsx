@@ -19,12 +19,14 @@ import {
   Inbox,
   MessageSquareMore,
   MonitorSmartphone,
+  Pencil,
   Plus,
   QrCode,
   RotateCcw,
   Save,
   Search,
   ShieldCheck,
+  Star,
   Ticket,
   Trash2,
   Upload,
@@ -123,6 +125,7 @@ interface ApiAdminCourse {
   schedule?: string | null;
   thumbnailUrl?: string | null;
   description?: string | null;
+  price?: number | null;
   chapters: Array<{
     id: string;
     title: string;
@@ -136,6 +139,7 @@ interface ApiAdminCourse {
       keyFormulas?: string[];
       attachmentUrl?: string | null;
       attachmentName?: string | null;
+      isFreePreview?: boolean;
     }>;
   }>;
 }
@@ -148,10 +152,30 @@ interface ApiAdminExam {
   categoryLabel?: string | null;
   questionCount?: number;
   durationMin?: number;
+  downloadCount?: number;
   sealSymbol?: string | null;
   description?: string | null;
   pdfUrl?: string | null;
   isFeatured?: boolean;
+}
+
+interface AdminTestimonialItem {
+  id: string;
+  studentName: string;
+  cohortLabel: string;
+  scoreBadge?: string | null;
+  oneWordTag?: string | null;
+  content: string;
+  isFeatured: boolean;
+  isPublished: boolean;
+}
+
+interface AdminStudentsCounts {
+  all: number;
+  expiring: number;
+  expired: number;
+  locked: number;
+  totalDevices: number;
 }
 
 const GRADE_LABEL_MAP: Record<Exclude<GradeFilter, "ALL">, string> = {
@@ -211,6 +235,7 @@ function mapApiCourse(c: ApiAdminCourse): LmsCourse {
     thumbnailSrc:
       c.thumbnailUrl || fallback?.thumbnailSrc || BRAND_IMAGES.schedulePoster,
     description: c.description || fallback?.description || "",
+    price: c.price ?? 500000,
     chapters: (c.chapters || []).map((ch) => ({
       id: ch.id,
       title: ch.title,
@@ -224,6 +249,7 @@ function mapApiCourse(c: ApiAdminCourse): LmsCourse {
         keyFormulas: Array.isArray(ls.keyFormulas) ? ls.keyFormulas : [],
         attachmentUrl: ls.attachmentUrl ?? null,
         attachmentName: ls.attachmentName || undefined,
+        isFreePreview: Boolean(ls.isFreePreview),
       })),
     })),
   };
@@ -247,6 +273,7 @@ function mapApiExam(ex: ApiAdminExam, academicYear: string): EnchantedScrollExam
       ex.description || "Đề ôn tập PDF kèm đáp án chi tiết do Cô Thảo biên soạn.",
     isFeatured: Boolean(ex.isFeatured),
     pdfUrl: ex.pdfUrl,
+    downloadCount: ex.downloadCount ?? 0,
   };
 }
 
@@ -296,6 +323,22 @@ export function AdminDashboardClient() {
   const [vouchers, setVouchers] = useState<AdminVoucherItem[]>([]);
   const [webhookConfigured, setWebhookConfigured] = useState(false);
   const [staffMembers, setStaffMembers] = useState<AdminStaffMember[]>([]);
+  const [testimonials, setTestimonials] = useState<AdminTestimonialItem[]>([]);
+  const [newTestiName, setNewTestiName] = useState("");
+  const [newTestiCohort, setNewTestiCohort] = useState("2K9 · THPT Phan Châu Trinh");
+  const [newTestiScore, setNewTestiScore] = useState("9.5 Hóa");
+  const [newTestiTag, setNewTestiTag] = useState("Dễ hiểu");
+  const [newTestiContent, setNewTestiContent] = useState("");
+
+  // Server-side Student Pagination & KPI Counts (Supports 1,000+ students!)
+  const [studentCounts, setStudentCounts] = useState<AdminStudentsCounts | null>(
+    null,
+  );
+  const [studentTotalFiltered, setStudentTotalFiltered] = useState<number>(
+    INITIAL_ADMIN_STUDENTS.length,
+  );
+  const [studentServerPages, setStudentServerPages] = useState<number>(1);
+  const [loadingStudents, setLoadingStudents] = useState<boolean>(false);
 
   // Student Modals (Parent Report, Tuition Expiry, Bulk Import)
   const [reportStudentId, setReportStudentId] = useState<string | null>(null);
@@ -371,6 +414,7 @@ export function AdminDashboardClient() {
   const [courseScheduleEdit, setCourseScheduleEdit] = useState(
     LMS_COURSES[0].schedule,
   );
+  const [coursePriceEdit, setCoursePriceEdit] = useState<string>("500000");
 
   const [lessonTitle, setLessonTitle] = useState("");
   const [lessonChapterId, setLessonChapterId] = useState(
@@ -378,8 +422,25 @@ export function AdminDashboardClient() {
   );
   const [lessonBunnyId, setLessonBunnyId] = useState("");
   const [lessonDuration, setLessonDuration] = useState("40:00");
+  const [lessonDescription, setLessonDescription] = useState("");
+  const [lessonKeyFormulas, setLessonKeyFormulas] = useState("");
+  const [lessonIsFreePreview, setLessonIsFreePreview] = useState(false);
   const [lessonPdfName, setLessonPdfName] = useState("");
   const [lessonPdfUrl, setLessonPdfUrl] = useState("");
+
+  // Edit Lesson Modal state
+  const [editingLesson, setEditingLesson] = useState<{
+    chapterId: string;
+    id: string;
+    title: string;
+    bunnyVideoId: string;
+    durationLabel: string;
+    description: string;
+    keyFormulasText: string;
+    attachmentUrl: string;
+    attachmentName: string;
+    isFreePreview: boolean;
+  } | null>(null);
 
   // New Course & New Chapter state (Full CRUD in Tab 2)
   const [showNewCourseForm, setShowNewCourseForm] = useState(false);
@@ -388,6 +449,7 @@ export function AdminDashboardClient() {
     useState<Exclude<GradeFilter, "ALL">>("GRADE_12");
   const [newCourseCohort, setNewCourseCohort] = useState("2K10 XPS");
   const [newCourseSchedule, setNewCourseSchedule] = useState("");
+  const [newCoursePrice, setNewCoursePrice] = useState("500000");
   const [newChapterTitle, setNewChapterTitle] = useState("");
 
   // Exam Tab State
@@ -403,16 +465,42 @@ export function AdminDashboardClient() {
     window.setTimeout(() => setToastMsg(null), 3500);
   }
 
-  async function reloadStudents() {
+  const STUDENTS_PER_PAGE = 15;
+
+  async function reloadStudents(opts?: {
+    page?: number;
+    q?: string;
+    filter?: "all" | "expiring" | "expired" | "locked";
+  }) {
+    const p = opts?.page ?? studentPage;
+    const q = opts?.q ?? studentQuery;
+    const f = opts?.filter ?? studentFilter;
+    setLoadingStudents(true);
     try {
-      const studentsRes = await apiFetch<{ students: ApiAdminStudent[] }>(
-        "/api/admin/students?limit=500",
-      );
+      const params = new URLSearchParams();
+      params.set("page", String(p));
+      params.set("limit", String(STUDENTS_PER_PAGE));
+      if (q.trim()) params.set("q", q.trim());
+      if (f && f !== "all") params.set("filter", f);
+
+      const studentsRes = await apiFetch<{
+        students: ApiAdminStudent[];
+        counts?: AdminStudentsCounts;
+        pagination?: { total: number; totalPages: number };
+      }>(`/api/admin/students?${params.toString()}`);
+
       if (Array.isArray(studentsRes.students)) {
         setStudents(studentsRes.students.map(mapApiStudent));
       }
+      if (studentsRes.counts) setStudentCounts(studentsRes.counts);
+      if (studentsRes.pagination) {
+        setStudentTotalFiltered(studentsRes.pagination.total);
+        setStudentServerPages(studentsRes.pagination.totalPages);
+      }
     } catch {
       // ignore
+    } finally {
+      setLoadingStudents(false);
     }
   }
 
@@ -444,10 +532,13 @@ export function AdminDashboardClient() {
           ordersRes,
           vouchersRes,
           staffRes,
+          testimonialsRes,
         ] = await Promise.all([
-          apiFetch<{ students: ApiAdminStudent[] }>(
-            "/api/admin/students?limit=500",
-          ),
+          apiFetch<{
+            students: ApiAdminStudent[];
+            counts?: AdminStudentsCounts;
+            pagination?: { total: number; totalPages: number };
+          }>(`/api/admin/students?page=1&limit=${STUDENTS_PER_PAGE}`),
           apiFetch<{ courses: ApiAdminCourse[] }>("/api/admin/courses"),
           apiFetch<{ exams: ApiAdminExam[] }>("/api/admin/exams"),
           apiFetch<{ leads: AdminLeadItem[] }>("/api/admin/leads"),
@@ -473,6 +564,11 @@ export function AdminDashboardClient() {
           adminOnly
             ? apiFetch<{ staff: AdminStaffMember[] }>("/api/admin/staff")
             : Promise.resolve(null),
+          adminOnly
+            ? apiFetch<{ testimonials: AdminTestimonialItem[] }>(
+                "/api/admin/testimonials",
+              )
+            : Promise.resolve(null),
         ]);
         if (!active) return;
 
@@ -480,6 +576,11 @@ export function AdminDashboardClient() {
 
         if (Array.isArray(studentsRes.students)) {
           setStudents(studentsRes.students.map(mapApiStudent));
+        }
+        if (studentsRes.counts) setStudentCounts(studentsRes.counts);
+        if (studentsRes.pagination) {
+          setStudentTotalFiltered(studentsRes.pagination.total);
+          setStudentServerPages(studentsRes.pagination.totalPages);
         }
 
         const liveYear = mediaRes?.siteConfig?.academicYear || "2026 – 2027";
@@ -499,6 +600,9 @@ export function AdminDashboardClient() {
         if (staffRes && Array.isArray(staffRes.staff)) {
           setStaffMembers(staffRes.staff);
         }
+        if (testimonialsRes && Array.isArray(testimonialsRes.testimonials)) {
+          setTestimonials(testimonialsRes.testimonials);
+        }
 
         if (Array.isArray(coursesRes.courses) && coursesRes.courses.length > 0) {
           const mappedCourses = coursesRes.courses.map(mapApiCourse);
@@ -508,6 +612,7 @@ export function AdminDashboardClient() {
           setCourseTitleEdit(first.title);
           setCourseCohortEdit(first.cohortTag);
           setCourseScheduleEdit(first.schedule);
+          setCoursePriceEdit(String(first.price ?? 500000));
           if (first.chapters[0]) {
             setLessonChapterId(first.chapters[0].id);
           }
@@ -543,6 +648,20 @@ export function AdminDashboardClient() {
       active = false;
     };
   }, [router]);
+
+  // Server-side Student Search, Filter & Pagination (supports 1,000+ students cleanly)
+  useEffect(() => {
+    if (!backendConnected) return;
+    const timer = window.setTimeout(() => {
+      void reloadStudents({
+        page: studentPage,
+        q: studentQuery,
+        filter: studentFilter,
+      });
+    }, 220);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendConnected, studentPage, studentFilter, studentQuery]);
 
   // Reusable File Uploader (Uploads to BE /api/admin/upload, falls back to local object URL in UI Preview)
   async function handleFileUpload(
@@ -652,6 +771,78 @@ export function AdminDashboardClient() {
       );
     }
     showToast("Đã xóa poster khỏi bảng tin.");
+  }
+
+  // --- Testimonials CRUD (Cảm nhận học viên Trang chủ) ---
+  async function handleAddTestimonial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTestiName.trim() || !newTestiContent.trim()) return;
+    if (backendConnected) {
+      try {
+        const res = await apiFetch<{ testimonial: AdminTestimonialItem }>(
+          "/api/admin/testimonials",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              studentName: newTestiName.trim(),
+              cohortLabel: newTestiCohort.trim() || "Học viên 2T Chem",
+              scoreBadge: newTestiScore.trim() || undefined,
+              oneWordTag: newTestiTag.trim() || undefined,
+              content: newTestiContent.trim(),
+              isFeatured: true,
+              isPublished: true,
+            }),
+          },
+        );
+        setTestimonials((prev) => [res.testimonial, ...prev]);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi thêm cảm nhận.");
+        return;
+      }
+    } else {
+      setTestimonials((prev) => [
+        {
+          id: `testi-${Date.now()}`,
+          studentName: newTestiName.trim(),
+          cohortLabel: newTestiCohort.trim() || "Học viên 2T Chem",
+          scoreBadge: newTestiScore.trim() || null,
+          oneWordTag: newTestiTag.trim() || null,
+          content: newTestiContent.trim(),
+          isFeatured: true,
+          isPublished: true,
+        },
+        ...prev,
+      ]);
+    }
+    setNewTestiName("");
+    setNewTestiContent("");
+    showToast("Đã thêm cảm nhận học viên lên Trang chủ!");
+  }
+
+  async function handleToggleTestimonialPublish(item: AdminTestimonialItem) {
+    const nextVal = !item.isPublished;
+    setTestimonials((prev) =>
+      prev.map((t) => (t.id === item.id ? { ...t, isPublished: nextVal } : t)),
+    );
+    if (backendConnected) {
+      await apiFetch(`/api/admin/testimonials/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isPublished: nextVal }),
+      }).catch(() => null);
+    }
+    showToast(
+      nextVal ? "Đã hiện cảm nhận trên Trang chủ." : "Đã ẩn cảm nhận này.",
+    );
+  }
+
+  async function handleDeleteTestimonial(id: string) {
+    setTestimonials((prev) => prev.filter((t) => t.id !== id));
+    if (backendConnected) {
+      await apiFetch(`/api/admin/testimonials/${id}`, {
+        method: "DELETE",
+      }).catch(() => null);
+    }
+    showToast("Đã xóa cảm nhận học viên.");
   }
 
   // --- Student Actions ---
@@ -838,12 +1029,14 @@ export function AdminDashboardClient() {
       setCourseTitleEdit(found.title);
       setCourseCohortEdit(found.cohortTag);
       setCourseScheduleEdit(found.schedule);
+      setCoursePriceEdit(String(found.price ?? 500000));
       if (found.chapters[0]) setLessonChapterId(found.chapters[0].id);
     }
   }
 
   async function handleSaveCourseYearMeta(e: React.FormEvent) {
     e.preventDefault();
+    const numericPrice = Math.max(0, Number(coursePriceEdit.replace(/\D/g, "")) || 500000);
     if (backendConnected) {
       try {
         await apiFetch(`/api/admin/courses/${activeCourse.id}`, {
@@ -852,6 +1045,7 @@ export function AdminDashboardClient() {
             title: courseTitleEdit.trim(),
             cohortTag: courseCohortEdit.trim(),
             schedule: courseScheduleEdit.trim(),
+            price: numericPrice,
             academicYear: siteConfig.academicYear,
           }),
         });
@@ -870,16 +1064,36 @@ export function AdminDashboardClient() {
               title: courseTitleEdit.trim() || c.title,
               cohortTag: courseCohortEdit.trim() || c.cohortTag,
               schedule: courseScheduleEdit.trim() || c.schedule,
+              price: numericPrice,
             }
           : c,
       ),
     );
-    showToast("Đã cập nhật tên khóa, niên khóa & lịch học mới!");
+    showToast("Đã cập nhật tên khóa, học phí VietQR & lịch học mới!");
+  }
+
+  async function handleDeleteCourse(courseId: string, title: string) {
+    if (!window.confirm(`Xóa vĩnh viễn khóa học "${title}" cùng toàn bộ chương/bài giảng?`)) {
+      return;
+    }
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/courses/${courseId}`, { method: "DELETE" });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi xóa khóa học.");
+        return;
+      }
+    }
+    const nextCourses = courses.filter((c) => c.id !== courseId);
+    setCourses(nextCourses);
+    if (nextCourses[0]) handleSelectCourse(nextCourses[0].id);
+    showToast(`Đã xóa khóa học "${title}".`);
   }
 
   async function handleCreateCourse(e: React.FormEvent) {
     e.preventDefault();
     if (!newCourseTitle.trim()) return;
+    const numericPrice = Math.max(0, Number(newCoursePrice.replace(/\D/g, "")) || 500000);
 
     if (backendConnected) {
       try {
@@ -893,6 +1107,7 @@ export function AdminDashboardClient() {
               cohortTag: newCourseCohort.trim() || "Khóa mới",
               academicYear: siteConfig.academicYear,
               schedule: newCourseSchedule.trim() || undefined,
+              price: numericPrice,
             }),
           },
         );
@@ -901,6 +1116,7 @@ export function AdminDashboardClient() {
         handleSelectCourse(mapped.id);
         setNewCourseTitle("");
         setNewCourseSchedule("");
+        setNewCoursePrice("500000");
         setShowNewCourseForm(false);
         showToast(`Đã tạo khóa học mới "${mapped.title}"!`);
         return;
@@ -999,6 +1215,102 @@ export function AdminDashboardClient() {
     showToast("Đã xóa bài giảng khỏi chương.");
   }
 
+  async function handleRenameChapter(chapterId: string, currentTitle: string) {
+    const nextTitle = window.prompt("Nhập tên chương mới:", currentTitle)?.trim();
+    if (!nextTitle || nextTitle === currentTitle) return;
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/chapters/${chapterId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ title: nextTitle }),
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi đổi tên chương.");
+        return;
+      }
+    }
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === activeCourse.id
+          ? {
+              ...c,
+              chapters: c.chapters.map((ch) =>
+                ch.id === chapterId ? { ...ch, title: nextTitle } : ch,
+              ),
+            }
+          : c,
+      ),
+    );
+    showToast(`Đã đổi tên chương thành "${nextTitle}".`);
+  }
+
+  async function handleSaveLessonEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingLesson || !editingLesson.title.trim()) return;
+    const formulas = editingLesson.keyFormulasText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (backendConnected) {
+      try {
+        await apiFetch(`/api/admin/lessons/${editingLesson.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            title: editingLesson.title.trim(),
+            bunnyVideoId: editingLesson.bunnyVideoId.trim(),
+            durationLabel: editingLesson.durationLabel.trim() || "40:00",
+            description: editingLesson.description.trim() || undefined,
+            keyFormulas: formulas,
+            attachmentUrl: editingLesson.attachmentUrl.trim() || undefined,
+            attachmentName: editingLesson.attachmentName.trim() || undefined,
+            isFreePreview: editingLesson.isFreePreview,
+          }),
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Lỗi cập nhật bài giảng.");
+        return;
+      }
+    }
+
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === activeCourse.id
+          ? {
+              ...c,
+              chapters: c.chapters.map((ch) =>
+                ch.id === editingLesson.chapterId
+                  ? {
+                      ...ch,
+                      lessons: ch.lessons.map((l) =>
+                        l.id === editingLesson.id
+                          ? {
+                              ...l,
+                              title: editingLesson.title.trim(),
+                              bunnyVideoId: editingLesson.bunnyVideoId.trim(),
+                              durationLabel:
+                                editingLesson.durationLabel.trim() || "40:00",
+                              summary: editingLesson.description.trim(),
+                              keyFormulas: formulas,
+                              attachmentUrl:
+                                editingLesson.attachmentUrl.trim() || null,
+                              attachmentName:
+                                editingLesson.attachmentName.trim() || undefined,
+                              isFreePreview: editingLesson.isFreePreview,
+                            }
+                          : l,
+                      ),
+                    }
+                  : ch,
+              ),
+            }
+          : c,
+      ),
+    );
+    setEditingLesson(null);
+    showToast("Đã lưu cập nhật bài giảng!");
+  }
+
   async function handleAddLesson(e: React.FormEvent) {
     e.preventDefault();
     if (!lessonTitle.trim()) return;
@@ -1006,6 +1318,11 @@ export function AdminDashboardClient() {
       showToast("Khóa học này chưa có chương nào để thêm bài giảng.");
       return;
     }
+
+    const parsedFormulas = lessonKeyFormulas
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     let createdLessonId = `ls-${Date.now()}`;
     if (backendConnected) {
@@ -1016,10 +1333,13 @@ export function AdminDashboardClient() {
             method: "POST",
             body: JSON.stringify({
               title: lessonTitle.trim(),
+              description: lessonDescription.trim() || undefined,
+              keyFormulas: parsedFormulas,
               bunnyVideoId: lessonBunnyId.trim(),
               durationLabel: lessonDuration.trim() || "40:00",
               attachmentUrl: lessonPdfUrl.trim() || undefined,
               attachmentName: lessonPdfName.trim() || undefined,
+              isFreePreview: lessonIsFreePreview,
             }),
           },
         );
@@ -1051,11 +1371,13 @@ export function AdminDashboardClient() {
                   bunnyVideoId:
                     lessonBunnyId.trim() || "bunny-stream-new-video",
                   summary:
+                    lessonDescription.trim() ||
                     "Bài giảng mới vừa được Cô Thảo cập nhật từ trang Quản trị.",
-                  keyFormulas: [],
+                  keyFormulas: parsedFormulas,
                   attachmentUrl: lessonPdfUrl.trim() || null,
                   attachmentName: lessonPdfName.trim() || undefined,
                   attachmentSize: lessonPdfName.trim() ? "PDF" : undefined,
+                  isFreePreview: lessonIsFreePreview,
                 },
               ],
             };
@@ -1066,6 +1388,9 @@ export function AdminDashboardClient() {
 
     setLessonTitle("");
     setLessonBunnyId("");
+    setLessonDescription("");
+    setLessonKeyFormulas("");
+    setLessonIsFreePreview(false);
     setLessonPdfName("");
     setLessonPdfUrl("");
     showToast("Đã thêm bài giảng Bunny Stream mới vào khóa học!");
@@ -1166,38 +1491,57 @@ export function AdminDashboardClient() {
       return new Date(en.expiresAt).getTime() < nowMs;
     });
 
-  const filteredStudents = students.filter((s) => {
-    if (studentFilter === "locked" && s.isActive) return false;
-    if (studentFilter === "expiring" && !isStudentExpiring(s)) return false;
-    if (studentFilter === "expired" && !isStudentExpired(s)) return false;
+  const filteredStudents = backendConnected
+    ? students
+    : students.filter((s) => {
+        if (studentFilter === "locked" && s.isActive) return false;
+        if (studentFilter === "expiring" && !isStudentExpiring(s)) return false;
+        if (studentFilter === "expired" && !isStudentExpired(s)) return false;
 
-    const q = studentQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.fullName.toLowerCase().includes(q) ||
-      s.username.toLowerCase().includes(q) ||
-      s.phone.toLowerCase().includes(q) ||
-      (s.email || "").toLowerCase().includes(q)
-    );
-  });
+        const q = studentQuery.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          s.fullName.toLowerCase().includes(q) ||
+          s.username.toLowerCase().includes(q) ||
+          s.phone.toLowerCase().includes(q) ||
+          (s.email || "").toLowerCase().includes(q)
+        );
+      });
 
-  const STUDENTS_PER_PAGE = 15;
-  const totalStudentPages = Math.max(
-    1,
-    Math.ceil(filteredStudents.length / STUDENTS_PER_PAGE),
-  );
+  const totalFilteredCount = backendConnected
+    ? studentTotalFiltered
+    : filteredStudents.length;
+  const totalStudentPages = backendConnected
+    ? Math.max(1, studentServerPages)
+    : Math.max(1, Math.ceil(filteredStudents.length / STUDENTS_PER_PAGE));
   const safeStudentPage = Math.min(studentPage, totalStudentPages);
-  const paginatedStudents = filteredStudents.slice(
-    (safeStudentPage - 1) * STUDENTS_PER_PAGE,
-    safeStudentPage * STUDENTS_PER_PAGE,
-  );
+  const paginatedStudents = backendConnected
+    ? students
+    : filteredStudents.slice(
+        (safeStudentPage - 1) * STUDENTS_PER_PAGE,
+        safeStudentPage * STUDENTS_PER_PAGE,
+      );
 
-  const expiringCount = students.filter(isStudentExpiring).length;
-  const expiredCount = students.filter(isStudentExpired).length;
-  const lockedCount = students.filter((s) => !s.isActive).length;
+  const totalStudentsCount =
+    backendConnected && studentCounts ? studentCounts.all : students.length;
+  const expiringCount =
+    backendConnected && studentCounts
+      ? studentCounts.expiring
+      : students.filter(isStudentExpiring).length;
+  const expiredCount =
+    backendConnected && studentCounts
+      ? studentCounts.expired
+      : students.filter(isStudentExpired).length;
+  const lockedCount =
+    backendConnected && studentCounts
+      ? studentCounts.locked
+      : students.filter((s) => !s.isActive).length;
   const pendingOrdersCount = orders.filter((o) => o.status === "PENDING").length;
 
-  const totalDevices = students.reduce((acc, s) => acc + s.devices.length, 0);
+  const totalDevices =
+    backendConnected && studentCounts
+      ? studentCounts.totalDevices
+      : students.reduce((acc, s) => acc + s.devices.length, 0);
   const totalLessons = courses.reduce(
     (acc, c) =>
       acc + c.chapters.reduce((sum, ch) => sum + ch.lessons.length, 0),
@@ -1226,7 +1570,7 @@ export function AdminDashboardClient() {
           label: "Học sinh & Học phí",
           subtitle: "Tài khoản, phân trang, nhập/xuất Excel, hạn học phí & Reset thiết bị",
           icon: Users,
-          badge: students.length,
+          badge: totalStudentsCount,
         },
         {
           id: "leads",
@@ -1583,7 +1927,7 @@ export function AdminDashboardClient() {
               <div className="px-5 py-3.5">
                 <p className="text-[12.5px] font-semibold text-[#593D46]">Học sinh</p>
                 <p className="mt-0.5 font-serif text-[24px] font-bold text-[#BE4B66]">
-                  {students.length}
+                  {totalStudentsCount}
                 </p>
               </div>
               <div className="border-l border-[rgba(190,75,102,0.14)] px-5 py-3.5">
@@ -1660,7 +2004,7 @@ export function AdminDashboardClient() {
             <div className="flex flex-wrap items-center gap-2">
               {(
                 [
-                  { id: "all", label: `Tất cả (${students.length})` },
+                  { id: "all", label: `Tất cả (${totalStudentsCount})` },
                   {
                     id: "expiring",
                     label: `Sắp hết hạn ≤7 ngày (${expiringCount})`,
@@ -1688,7 +2032,12 @@ export function AdminDashboardClient() {
             </div>
 
             <div className="space-y-4">
-              {paginatedStudents.length === 0 ? (
+              {loadingStudents ? (
+                <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-8 text-center text-[14px] font-semibold text-[#593D46]">
+                  Đang tải danh sách học sinh...
+                </div>
+              ) : null}
+              {!loadingStudents && paginatedStudents.length === 0 ? (
                 <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-10 text-center">
                   <p className="text-[15.5px] font-bold text-[#3B232B]">
                     Không tìm thấy học sinh nào khớp bộ lọc hiện tại.
@@ -1863,11 +2212,11 @@ export function AdminDashboardClient() {
                   Hiển thị {(safeStudentPage - 1) * STUDENTS_PER_PAGE + 1}–
                   {Math.min(
                     safeStudentPage * STUDENTS_PER_PAGE,
-                    filteredStudents.length,
+                    totalFilteredCount,
                   )}{" "}
                   trong tổng số{" "}
                   <strong className="text-[#3B232B]">
-                    {filteredStudents.length}
+                    {totalFilteredCount}
                   </strong>{" "}
                   học sinh
                 </span>
@@ -1956,13 +2305,24 @@ export function AdminDashboardClient() {
                         className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-2.5 py-2 text-[13px]"
                       />
                     </div>
-                    <input
-                      type="text"
-                      value={newCourseSchedule}
-                      onChange={(e) => setNewCourseSchedule(e.target.value)}
-                      placeholder="Lịch học (vd: 19h30 T2,4,6)"
-                      className="w-full rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-3 py-2 text-[13px]"
-                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newCourseSchedule}
+                        onChange={(e) => setNewCourseSchedule(e.target.value)}
+                        placeholder="Lịch học (vd: 19h30 T2,4,6)"
+                        className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-2.5 py-2 text-[13px]"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step={10000}
+                        value={newCoursePrice}
+                        onChange={(e) => setNewCoursePrice(e.target.value)}
+                        placeholder="Học phí/tháng (VNĐ)"
+                        className="rounded-lg border border-[rgba(190,75,102,0.22)] bg-[#FFFDFB] px-2.5 py-2 text-[13px] font-semibold"
+                      />
+                    </div>
                     <button
                       type="submit"
                       className="w-full cursor-pointer rounded-lg bg-[#BE4B66] py-2 text-[13px] font-bold text-white hover:bg-[#A63A54]"
@@ -2050,13 +2410,47 @@ export function AdminDashboardClient() {
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2.5 text-[14px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
-                >
-                  <Save className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
-                  <span>Lưu thay đổi khóa học</span>
-                </button>
+                <div>
+                  <label
+                    htmlFor="edit-course-price"
+                    className="block text-[13px] font-bold text-[#3B232B]"
+                  >
+                    Học phí / tháng (VNĐ · dùng tạo mã VietQR tự động)
+                  </label>
+                  <input
+                    id="edit-course-price"
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={coursePriceEdit}
+                    onChange={(e) => setCoursePriceEdit(e.target.value)}
+                    placeholder="500000"
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 font-mono text-[14px] font-bold text-[#3B232B]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[rgba(200,159,101,0.55)] bg-[#FAF3E3] px-4 py-2.5 text-[14px] font-bold text-[#3B232B] hover:bg-[#F3E5C8]"
+                  >
+                    <Save className="h-4 w-4 text-[#8C6530]" aria-hidden="true" />
+                    <span>Lưu thay đổi khóa học</span>
+                  </button>
+                  {isMainAdmin && courses.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDeleteCourse(activeCourse.id, activeCourse.title)
+                      }
+                      className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-[13px] font-bold text-[#A63A54] hover:bg-rose-100"
+                      title="Chỉ Admin chính mới xóa được khóa học"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Xóa khóa</span>
+                    </button>
+                  ) : null}
+                </div>
               </form>
 
               {/* Add Bunny Stream Lesson */}
@@ -2141,6 +2535,50 @@ export function AdminDashboardClient() {
                     />
                   </div>
                 </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-lesson-desc"
+                    className="block text-[13px] font-bold text-[#3B232B]"
+                  >
+                    Tóm tắt trọng tâm bài giảng (tùy chọn)
+                  </label>
+                  <textarea
+                    id="admin-lesson-desc"
+                    rows={2}
+                    value={lessonDescription}
+                    onChange={(e) => setLessonDescription(e.target.value)}
+                    placeholder="Nội dung chính học sinh cần nắm sau khi học bài này..."
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[13.5px] font-medium text-[#3B232B]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-lesson-formulas"
+                    className="block text-[13px] font-bold text-[#3B232B]"
+                  >
+                    Công thức &amp; phương trình trọng tâm (mỗi dòng 1 công thức)
+                  </label>
+                  <textarea
+                    id="admin-lesson-formulas"
+                    rows={2}
+                    value={lessonKeyFormulas}
+                    onChange={(e) => setLessonKeyFormulas(e.target.value)}
+                    placeholder={"CH3COOC2H5 + NaOH -> CH3COONa + C2H5OH\nn_{ester} = m / M"}
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 font-mono text-[12.5px] text-[#3B232B]"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2 text-[13px] font-bold text-emerald-900">
+                  <input
+                    type="checkbox"
+                    checked={lessonIsFreePreview}
+                    onChange={(e) => setLessonIsFreePreview(e.target.checked)}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  <span>Cho phép học viên chưa mua khóa xem học thử miễn phí bài này</span>
+                </label>
 
                 <div>
                   <label className="block text-[13.5px] font-bold text-[#3B232B]">
@@ -2230,16 +2668,28 @@ export function AdminDashboardClient() {
                       <h3 className="font-sans text-[15.5px] font-bold text-[#A63A54]">
                         {chapter.title} ({chapter.lessons.length} bài)
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleDeleteChapter(chapter.id, chapter.title)
-                        }
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-bold text-[#A63A54] hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Xóa chương</span>
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleRenameChapter(chapter.id, chapter.title)
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-bold text-[#593D46] hover:bg-[#FCEEF2]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Đổi tên</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDeleteChapter(chapter.id, chapter.title)
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-bold text-[#A63A54] hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Xóa chương</span>
+                        </button>
+                      </div>
                     </div>
                     <ul className="mt-2.5 divide-y divide-[rgba(190,75,102,0.1)] rounded-xl border border-[rgba(190,75,102,0.14)] bg-[#FCF9F7]">
                       {chapter.lessons.map((lesson) => (
@@ -2248,27 +2698,61 @@ export function AdminDashboardClient() {
                           className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[14px]"
                         >
                           <div className="min-w-0 flex-1">
-                            <p className="font-bold text-[#3B232B]">
-                              {lesson.title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-bold text-[#3B232B]">
+                                {lesson.title}
+                              </p>
+                              {lesson.isFreePreview ? (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                                  Học thử
+                                </span>
+                              ) : null}
+                            </div>
                             <p className="mt-0.5 font-mono text-[12px] text-[#593D46]">
-                              Bunny ID: {lesson.bunnyVideoId} ·{" "}
+                              Bunny ID: {lesson.bunnyVideoId || "chưa gắn"} ·{" "}
                               {lesson.durationLabel}
+                              {lesson.keyFormulas.length > 0
+                                ? ` · ${lesson.keyFormulas.length} công thức`
+                                : ""}
                               {lesson.attachmentName
                                 ? ` · PDF: ${lesson.attachmentName}`
                                 : ""}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleDeleteLesson(chapter.id, lesson.id)
-                            }
-                            className="cursor-pointer rounded-lg border border-rose-200 p-1.5 text-[#A63A54] hover:bg-rose-50"
-                            aria-label="Xóa bài giảng"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingLesson({
+                                  chapterId: chapter.id,
+                                  id: lesson.id,
+                                  title: lesson.title,
+                                  bunnyVideoId: lesson.bunnyVideoId || "",
+                                  durationLabel: lesson.durationLabel || "40:00",
+                                  description: lesson.summary || "",
+                                  keyFormulasText: (lesson.keyFormulas || []).join("\n"),
+                                  attachmentUrl: lesson.attachmentUrl || "",
+                                  attachmentName: lesson.attachmentName || "",
+                                  isFreePreview: Boolean(lesson.isFreePreview),
+                                })
+                              }
+                              className="cursor-pointer rounded-lg border border-[rgba(190,75,102,0.22)] bg-white p-1.5 text-[#593D46] hover:bg-[#FCEEF2] hover:text-[#A63A54]"
+                              aria-label="Sửa bài giảng"
+                              title="Sửa bài giảng"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDeleteLesson(chapter.id, lesson.id)
+                              }
+                              className="cursor-pointer rounded-lg border border-rose-200 p-1.5 text-[#A63A54] hover:bg-rose-50"
+                              aria-label="Xóa bài giảng"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -2723,6 +3207,130 @@ export function AdminDashboardClient() {
                 ))}
               </div>
             </div>
+
+            {/* Testimonials CRUD (Cảm nhận học viên trên Trang chủ) */}
+            <div className="grid grid-cols-1 items-start gap-7 border-t border-[rgba(190,75,102,0.14)] pt-7 lg:grid-cols-12">
+              <form
+                onSubmit={handleAddTestimonial}
+                className="editorial-card space-y-3.5 rounded-2xl bg-[#FFFDFB] p-5 lg:col-span-5"
+              >
+                <h3 className="flex items-center gap-2 font-sans text-[17px] font-bold text-[#3B232B]">
+                  <Star className="h-4.5 w-4.5 text-[#C89F65]" aria-hidden="true" />
+                  <span>+ Thêm Cảm nhận học viên Trang chủ</span>
+                </h3>
+                <input
+                  type="text"
+                  required
+                  value={newTestiName}
+                  onChange={(e) => setNewTestiName(e.target.value)}
+                  placeholder="Tên học viên (vd: Nguyễn Minh Khang)"
+                  className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[14px] font-medium text-[#3B232B]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={newTestiCohort}
+                  onChange={(e) => setNewTestiCohort(e.target.value)}
+                  placeholder="Khóa / Trường (vd: 2K9 · THPT Phan Châu Trinh)"
+                  className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2.5 text-[13.5px] font-medium text-[#3B232B]"
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={newTestiScore}
+                    onChange={(e) => setNewTestiScore(e.target.value)}
+                    placeholder="Điểm (vd: 9.5 Hóa)"
+                    className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px] font-semibold text-[#3B232B]"
+                  />
+                  <input
+                    type="text"
+                    value={newTestiTag}
+                    onChange={(e) => setNewTestiTag(e.target.value)}
+                    placeholder="Từ khóa (vd: Dễ hiểu)"
+                    className="rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px] font-medium text-[#3B232B]"
+                  />
+                </div>
+                <textarea
+                  rows={3}
+                  required
+                  value={newTestiContent}
+                  onChange={(e) => setNewTestiContent(e.target.value)}
+                  placeholder="Lời nhận xét thật của học viên về lớp Hóa Cô Thảo..."
+                  className="w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] p-3 text-[13.5px] font-medium text-[#3B232B]"
+                />
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14px] font-bold text-[#FFFDFB] hover:bg-[#A63A54]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Đăng lên Bảng cảm nhận</span>
+                </button>
+              </form>
+
+              <div className="editorial-card rounded-2xl bg-[#FFFDFB] p-5 lg:col-span-7">
+                <h3 className="font-sans text-[16.5px] font-bold text-[#3B232B]">
+                  Cảm nhận học viên hiện có ({testimonials.length})
+                </h3>
+                {testimonials.length === 0 ? (
+                  <p className="py-6 text-center text-[13.5px] font-medium text-[#593D46]">
+                    Chưa có cảm nhận nào trong DB (Trang chủ đang hiển thị danh sách mặc định).
+                  </p>
+                ) : (
+                  <ul className="mt-3 max-h-[420px] divide-y divide-[rgba(190,75,102,0.12)] overflow-y-auto pr-1">
+                    {testimonials.map((t) => (
+                      <li key={t.id} className="space-y-2 py-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[14.5px] font-bold text-[#3B232B]">
+                              {t.studentName}
+                            </span>
+                            <span className="text-[12.5px] font-medium text-[#593D46]">
+                              · {t.cohortLabel}
+                            </span>
+                            {t.scoreBadge ? (
+                              <span className="rounded-full bg-[#FAF3E3] px-2 py-0.5 text-[11px] font-bold text-[#7C5725]">
+                                {t.scoreBadge}
+                              </span>
+                            ) : null}
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                t.isPublished
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {t.isPublished ? "Đang hiện" : "Đã ẩn"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleToggleTestimonialPublish(t)
+                              }
+                              className="cursor-pointer rounded-lg border border-[rgba(190,75,102,0.2)] bg-[#FCF9F7] px-2.5 py-1 text-[12px] font-bold text-[#3B232B] hover:bg-[#FCEEF2]"
+                            >
+                              {t.isPublished ? "Ẩn" : "Hiện"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteTestimonial(t.id)}
+                              className="cursor-pointer rounded-lg border border-rose-200 p-1.5 text-[#A63A54] hover:bg-rose-50"
+                              aria-label="Xóa cảm nhận"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-[13.5px] leading-relaxed font-medium text-[#593D46]">
+                          &ldquo;{t.content}&rdquo;
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           </section>
         ) : null}
 
@@ -2893,6 +3501,9 @@ export function AdminDashboardClient() {
                           >
                             {hasRealPdf ? "✓ Có file PDF" : "Mẫu chưa gắn PDF"}
                           </span>
+                          <span className="rounded-full bg-[#FCF9F7] px-2 py-0.5 text-[11.5px] font-semibold text-[#593D46]">
+                            {exam.downloadCount ?? 0} lượt tải
+                          </span>
                         </div>
                         <p className="mt-1 text-[15px] font-bold text-[#3B232B]">
                           {exam.title}
@@ -3044,6 +3655,176 @@ export function AdminDashboardClient() {
         }}
         showToast={showToast}
       />
+
+      {/* EDIT LESSON MODAL */}
+      {editingLesson ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3B232B]/45 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingLesson(null);
+          }}
+        >
+          <div className="editorial-card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[24px] bg-[#FFFDFB]">
+            <div className="flex items-center justify-between border-b border-[rgba(190,75,102,0.14)] bg-[#FCEEF2]/85 px-6 py-4">
+              <h3 className="font-sans text-[17.5px] font-bold text-[#3B232B]">
+                Chỉnh sửa bài giảng
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingLesson(null)}
+                aria-label="Đóng"
+                className="cursor-pointer rounded-full p-1 text-[#593D46] hover:bg-white"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveLessonEdit} className="space-y-3.5 p-6">
+              <div>
+                <label className="block text-[13px] font-bold text-[#3B232B]">
+                  Tên bài giảng *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingLesson.title}
+                  onChange={(e) =>
+                    setEditingLesson((prev) =>
+                      prev ? { ...prev, title: e.target.value } : null,
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3.5 py-2 text-[14px] font-medium text-[#3B232B]"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="col-span-2">
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Bunny Video ID
+                  </label>
+                  <input
+                    type="text"
+                    value={editingLesson.bunnyVideoId}
+                    onChange={(e) =>
+                      setEditingLesson((prev) =>
+                        prev ? { ...prev, bunnyVideoId: e.target.value } : null,
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 font-mono text-[13px] text-[#3B232B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-bold text-[#3B232B]">
+                    Thời lượng
+                  </label>
+                  <input
+                    type="text"
+                    value={editingLesson.durationLabel}
+                    onChange={(e) =>
+                      setEditingLesson((prev) =>
+                        prev ? { ...prev, durationLabel: e.target.value } : null,
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] px-3 py-2 text-[13.5px] text-[#3B232B]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[13px] font-bold text-[#3B232B]">
+                  Tóm tắt bài giảng
+                </label>
+                <textarea
+                  rows={2}
+                  value={editingLesson.description}
+                  onChange={(e) =>
+                    setEditingLesson((prev) =>
+                      prev ? { ...prev, description: e.target.value } : null,
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] p-3 text-[13.5px] text-[#3B232B]"
+                />
+              </div>
+              <div>
+                <label className="block text-[13px] font-bold text-[#3B232B]">
+                  Công thức trọng tâm (mỗi dòng 1 công thức)
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingLesson.keyFormulasText}
+                  onChange={(e) =>
+                    setEditingLesson((prev) =>
+                      prev ? { ...prev, keyFormulasText: e.target.value } : null,
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[rgba(190,75,102,0.22)] bg-[#FCF9F7] p-3 font-mono text-[12.5px] text-[#3B232B]"
+                />
+              </div>
+              <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[rgba(190,75,102,0.3)] bg-[#FCF9F7] px-3.5 py-2 text-[13px] font-bold text-[#A63A54] hover:bg-[#FCEEF2]">
+                <Upload className="h-4 w-4" />
+                <span>
+                  {uploadingField === "edit-lesson-pdf"
+                    ? "Đang tải PDF..."
+                    : editingLesson.attachmentName
+                      ? `✓ PDF: ${editingLesson.attachmentName} (Đổi file)`
+                      : "Đính kèm / đổi file PDF bài học"}
+                </span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFileUpload(
+                      e.target.files?.[0],
+                      "edit-lesson-pdf",
+                      (url, originalName) => {
+                        setEditingLesson((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                attachmentUrl: url,
+                                attachmentName: originalName,
+                              }
+                            : null,
+                        );
+                      },
+                    );
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2 text-[13px] font-bold text-emerald-900">
+                <input
+                  type="checkbox"
+                  checked={editingLesson.isFreePreview}
+                  onChange={(e) =>
+                    setEditingLesson((prev) =>
+                      prev ? { ...prev, isFreePreview: e.target.checked } : null,
+                    )
+                  }
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>Cho phép học thử miễn phí</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingLesson(null)}
+                  className="cursor-pointer rounded-xl border border-[rgba(190,75,102,0.22)] px-4 py-2 text-[13.5px] font-bold text-[#593D46]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#BE4B66] px-5 py-2 text-[13.5px] font-bold text-white hover:bg-[#A63A54]"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>Lưu bài giảng</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {/* CREATE STUDENT MODAL */}
       {createStudentOpen ? (

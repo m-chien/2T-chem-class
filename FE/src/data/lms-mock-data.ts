@@ -24,6 +24,7 @@ export interface LmsLesson {
   attachmentName?: string;
   attachmentSize?: string;
   isFreePreview?: boolean;
+  isLocked?: boolean;
 }
 
 export interface LmsChapter {
@@ -42,6 +43,7 @@ export interface LmsCourse {
   schedule: string;
   thumbnailSrc: string;
   description: string;
+  price?: number | null;
   chapters: LmsChapter[];
 }
 

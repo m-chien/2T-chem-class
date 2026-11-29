@@ -83,6 +83,23 @@ publicRouter.get("/exams", async (req, res) => {
   }
 });
 
+/**
+ * POST /api/public/exams/:id/download
+ * Ghi nhận lượt xem / tải đề ôn tập PDF miễn phí.
+ */
+publicRouter.post("/exams/:id/download", async (req, res) => {
+  try {
+    const updated = await prisma.examDocument.update({
+      where: { id: String(req.params.id) },
+      data: { downloadCount: { increment: 1 } },
+      select: { id: true, downloadCount: true },
+    });
+    res.json({ ok: true, downloadCount: updated.downloadCount });
+  } catch {
+    res.status(404).json({ ok: false, message: "Không tìm thấy đề thi." });
+  }
+});
+
 const trialSchema = z.object({
   studentName: z.string().trim().min(2, "Vui lòng nhập họ tên."),
   phoneOrZalo: z.string().trim().min(8, "Vui lòng nhập số điện thoại / Zalo."),

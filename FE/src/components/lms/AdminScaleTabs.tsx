@@ -876,6 +876,9 @@ export function AdminStaffTab({
                   <p className="mt-1 text-[12.5px] font-medium text-[#593D46]">
                     {m.phone || "Chưa cập nhật SĐT"}
                     {m.email ? ` · ${m.email}` : ""}
+                    {m.lastLoginAt
+                      ? ` · Đăng nhập gần nhất: ${fmtDateTime(m.lastLoginAt)}`
+                      : " · Chưa đăng nhập"}
                   </p>
                 </div>
 

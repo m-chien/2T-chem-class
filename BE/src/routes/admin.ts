@@ -202,7 +202,15 @@ adminRouter.get("/students", async (req, res) => {
       };
     }
 
-    const [total, students] = await Promise.all([
+    const [
+      total,
+      students,
+      allStudentsCount,
+      expiringCount,
+      expiredCount,
+      lockedCount,
+      totalDevicesCount,
+    ] = await Promise.all([
       prisma.user.count({ where }),
       prisma.user.findMany({
         where,
@@ -228,6 +236,21 @@ adminRouter.get("/students", async (req, res) => {
           },
         },
       }),
+      prisma.user.count({ where: { role: "STUDENT" } }),
+      prisma.user.count({
+        where: {
+          role: "STUDENT",
+          enrollments: { some: { expiresAt: { gt: now, lte: sevenDaysLater } } },
+        },
+      }),
+      prisma.user.count({
+        where: {
+          role: "STUDENT",
+          enrollments: { some: { expiresAt: { lte: now } } },
+        },
+      }),
+      prisma.user.count({ where: { role: "STUDENT", isActive: false } }),
+      prisma.userDevice.count({ where: { user: { role: "STUDENT" } } }),
     ]);
 
     res.json({
@@ -258,6 +281,13 @@ adminRouter.get("/students", async (req, res) => {
         parentReports: s.parentReports,
         devices: s.devices,
       })),
+      counts: {
+        all: allStudentsCount,
+        expiring: expiringCount,
+        expired: expiredCount,
+        locked: lockedCount,
+        totalDevices: totalDevicesCount,
+      },
       pagination: {
         page,
         limit,
@@ -725,6 +755,7 @@ const createCourseSchema = z.object({
   schedule: z.string().trim().optional(),
   description: z.string().trim().optional(),
   thumbnailUrl: z.string().trim().optional(),
+  price: z.number().int().min(0).max(50000000).nullable().optional(),
 });
 
 adminRouter.post("/courses", async (req, res) => {
@@ -768,6 +799,7 @@ adminRouter.post("/courses", async (req, res) => {
         ],
         syllabusPreview: ["Chương 1: Nền tảng trọng tâm"],
         thumbnailUrl: parsed.data.thumbnailUrl || "/images/banner-2t-chem.png",
+        price: parsed.data.price ?? 500000,
         sortOrder: count + 1,
         chapters: {
           create: [
@@ -814,6 +846,7 @@ const updateCourseSchema = z.object({
   giftTagSub: z.string().trim().optional(),
   thumbnailUrl: z.string().trim().optional(),
   posterUrl: z.string().trim().optional(),
+  price: z.number().int().min(0).max(50000000).nullable().optional(),
   isPublished: z.boolean().optional(),
 });
 
@@ -905,6 +938,7 @@ const createLessonSchema = z.object({
   durationSec: z.number().int().min(0).default(2400),
   attachmentUrl: z.string().trim().optional(),
   attachmentName: z.string().trim().optional(),
+  isFreePreview: z.boolean().default(false),
 });
 
 adminRouter.post("/chapters/:chapterId/lessons", async (req, res) => {
@@ -932,6 +966,7 @@ adminRouter.post("/chapters/:chapterId/lessons", async (req, res) => {
         durationSec: parsed.data.durationSec,
         attachmentUrl: parsed.data.attachmentUrl || null,
         attachmentName: parsed.data.attachmentName || null,
+        isFreePreview: parsed.data.isFreePreview,
         sortOrder: count + 1,
       },
     });
@@ -1161,7 +1196,7 @@ adminRouter.patch("/questions/:id/reply", async (req, res) => {
           type: "QA_REPLY",
           title: `${question.repliedBy || "Cô Thảo"} đã trả lời câu hỏi của em`,
           message: `Bài "${question.lesson.title}": ${parsed.data.teacherReply.slice(0, 140)}`,
-          linkUrl: `/hoc-tap/${question.lesson.chapter.course.slug}?lesson=${question.lesson.id}`,
+          linkUrl: `/hoc-tap/${question.lesson.chapter.course.slug}?lesson=${question.lesson.id}&tab=ask`,
         },
       })
       .catch(() => null);
@@ -1308,5 +1343,81 @@ adminRouter.delete("/quiz-questions/:id", async (req, res) => {
   } catch (err) {
     console.error("DELETE /admin/quiz-questions/:id error:", err);
     res.status(500).json({ message: "Không thể xóa câu hỏi." });
+  }
+});
+
+/* =========================================================
+   8. QUẢN LÝ CẢM NHẬN HỌC VIÊN TRANG CHỦ (TESTIMONIAL CRUD)
+   ========================================================= */
+adminRouter.get("/testimonials", async (_req, res) => {
+  try {
+    const testimonials = await prisma.testimonial.findMany({
+      orderBy: [{ isFeatured: "desc" }, { sortOrder: "asc" }, { createdAt: "desc" }],
+    });
+    res.json({ testimonials });
+  } catch (err) {
+    console.error("GET /admin/testimonials error:", err);
+    res.status(500).json({ message: "Không thể tải danh sách cảm nhận học viên." });
+  }
+});
+
+const testimonialSchema = z.object({
+  studentName: z.string().trim().min(2).max(100),
+  cohortLabel: z.string().trim().min(2).max(80),
+  scoreBadge: z.string().trim().max(40).optional(),
+  oneWordTag: z.string().trim().max(40).optional(),
+  content: z.string().trim().min(5).max(1500),
+  isFeatured: z.boolean().default(true),
+  isPublished: z.boolean().default(true),
+});
+
+adminRouter.post("/testimonials", requireAdminRoleOnly, async (req, res) => {
+  try {
+    const parsed = testimonialSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Vui lòng nhập đầy đủ Tên học sinh, Khóa và Nội dung cảm nhận." });
+      return;
+    }
+    const count = await prisma.testimonial.count();
+    const testimonial = await prisma.testimonial.create({
+      data: {
+        ...parsed.data,
+        scoreBadge: parsed.data.scoreBadge || null,
+        oneWordTag: parsed.data.oneWordTag || null,
+        sortOrder: count + 1,
+      },
+    });
+    res.status(201).json({ testimonial });
+  } catch (err) {
+    console.error("POST /admin/testimonials error:", err);
+    res.status(500).json({ message: "Không thể thêm cảm nhận học viên." });
+  }
+});
+
+adminRouter.patch("/testimonials/:id", requireAdminRoleOnly, async (req, res) => {
+  try {
+    const parsed = testimonialSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Dữ liệu cập nhật cảm nhận không hợp lệ." });
+      return;
+    }
+    const testimonial = await prisma.testimonial.update({
+      where: { id: String(req.params.id) },
+      data: parsed.data,
+    });
+    res.json({ testimonial });
+  } catch (err) {
+    console.error("PATCH /admin/testimonials/:id error:", err);
+    res.status(500).json({ message: "Không thể cập nhật cảm nhận." });
+  }
+});
+
+adminRouter.delete("/testimonials/:id", requireAdminRoleOnly, async (req, res) => {
+  try {
+    await prisma.testimonial.delete({ where: { id: String(req.params.id) } });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("DELETE /admin/testimonials/:id error:", err);
+    res.status(500).json({ message: "Không thể xóa cảm nhận." });
   }
 });

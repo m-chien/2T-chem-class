@@ -45,9 +45,9 @@ function preprocessSymbols(input: string): string {
 
 function renderChemTokens(raw: string, keyPrefix: string): React.ReactNode[] {
   const text = preprocessSymbols(raw);
-  // Match: \frac{num}{den} | ^{...} | _{...} | ^[single/ion] | _[digits] | plain chemical subscripts like H2O, CH3COOH, Fe2(SO4)3
+  // Match: \frac{num}{den} | ^{...} | _{...} | ^[single/ion] | _[digits or single index letter like _n, _x, _y] | plain chemical subscripts like H2O, CH3COOH, Fe2(SO4)3
   const tokenRegex =
-    /\\frac\{([^{}]+)\}\{([^{}]+)\}|\^\{([^{}]+)\}|_\{([^{}]+)\}|\^([0-9]+[+-]?|[+-])|_([0-9]+)|((?:[A-Z][a-z]?|\)))([0-9]+)(?=[A-Z().,;\s+\-→⇌]|$)/g;
+    /\\frac\{([^{}]+)\}\{([^{}]+)\}|\^\{([^{}]+)\}|_\{([^{}]+)\}|\^([0-9]+[+-]?|[+-])|_([0-9]+|[a-zA-Z](?![a-zA-Z]))|((?:[A-Z][a-z]?|\)))([0-9]+)(?=[A-Z().,;\s+\-→⇌]|$)/g;
 
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;

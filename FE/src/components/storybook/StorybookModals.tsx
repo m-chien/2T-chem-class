@@ -613,6 +613,12 @@ export function EnchantedScrollModal({
                     target="_blank"
                     rel="noopener noreferrer"
                     download
+                    onClick={() => {
+                      void apiFetch(
+                        `/api/public/exams/${encodeURIComponent(scroll.id)}/download`,
+                        { method: "POST" },
+                      ).catch(() => null);
+                    }}
                     className="btn-shimmer inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#BE4B66] px-5 py-2.5 text-[14.5px] font-bold text-[#FFFDFB] transition-colors hover:bg-[#A63A54]"
                   >
                     <Download className="h-4 w-4 text-[#FAF3E3]" aria-hidden="true" />

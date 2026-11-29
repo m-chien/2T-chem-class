@@ -104,12 +104,18 @@ paymentsRouter.post("/orders", requireAuth, async (req, res) => {
     }
 
     // Tính số tiền theo gói ngày (mặc định 500.000đ/tháng nếu khóa chưa điền giá)
+    // Gói 30 ngày: 1x | 90 ngày: giảm 10% | 180 ngày: giảm 15% | 365 ngày: giảm 20%
     const monthlyPrice = course.price && course.price > 0 ? course.price : 500000;
-    const multiplier =
-      parsed.data.durationDays >= 90
-        ? Math.round(parsed.data.durationDays / 30) * 0.9
-        : Math.max(1, parsed.data.durationDays / 30);
-    const amount = Math.round((monthlyPrice * multiplier) / 1000) * 1000;
+    const months = Math.max(1, Math.round(parsed.data.durationDays / 30));
+    const discountFactor =
+      parsed.data.durationDays >= 360
+        ? 0.8
+        : parsed.data.durationDays >= 180
+          ? 0.85
+          : parsed.data.durationDays >= 90
+            ? 0.9
+            : 1;
+    const amount = Math.round((monthlyPrice * months * discountFactor) / 1000) * 1000;
 
     // Sinh mã đơn ngắn gọn, chỉ gồm chữ hoa + số để mọi app ngân hàng giữ nguyên
     const randomPart = crypto.randomInt(100000, 999999);

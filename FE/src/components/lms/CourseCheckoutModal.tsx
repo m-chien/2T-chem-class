@@ -44,8 +44,10 @@ interface CourseCheckoutModalProps {
 }
 
 const PLANS = [
-  { days: 30, label: "Gói 1 tháng (30 ngày)", badge: "Linh hoạt" },
-  { days: 90, label: "Gói 3 tháng (90 ngày)", badge: "Tiết kiệm 10%" },
+  { days: 30, label: "1 tháng (30 ngày)", badge: "Linh hoạt" },
+  { days: 90, label: "3 tháng (90 ngày)", badge: "Tiết kiệm 10%" },
+  { days: 180, label: "1 học kỳ (180 ngày)", badge: "Tiết kiệm 15%" },
+  { days: 365, label: "Cả năm (365 ngày)", badge: "Tiết kiệm 20%" },
 ];
 
 export function CourseCheckoutModal({
@@ -97,7 +99,7 @@ export function CourseCheckoutModal({
     };
   }, [course, durationDays]);
 
-  // Tự động kiểm tra trạng thái đơn hàng mỗi 5 giây khi đang mở QR
+  // Tự động kiểm tra trạng thái đơn hàng mỗi 4 giây khi đang mở QR
   useEffect(() => {
     if (!data || paid) return;
     const timer = window.setInterval(() => {
@@ -112,7 +114,7 @@ export function CourseCheckoutModal({
           }
         })
         .catch(() => null);
-    }, 5000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [data, paid, onPaidSuccess]);
 

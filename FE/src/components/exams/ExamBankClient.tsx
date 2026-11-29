@@ -77,6 +77,7 @@ export function ExamBankClient() {
         durationMin: number;
         description?: string | null;
         pdfUrl?: string | null;
+        downloadCount?: number;
         isFeatured: boolean;
       }>;
     }>("/api/public/exams")
@@ -104,6 +105,7 @@ export function ExamBankClient() {
               "Đề ôn tập chuẩn cấu trúc mới kèm hướng dẫn giải chi tiết.",
             isFeatured: ex.isFeatured,
             pdfUrl: ex.pdfUrl,
+            downloadCount: ex.downloadCount ?? 0,
           };
         });
         setExams(mapped);
@@ -262,6 +264,10 @@ export function ExamBankClient() {
 
                       <p className="mt-2.5 text-[12.5px] font-semibold text-[#593D46] sm:mt-3 sm:text-[13.5px]">
                         {scroll.code} · {scroll.updatedLabel}
+                        {typeof scroll.downloadCount === "number" &&
+                        scroll.downloadCount > 0
+                          ? ` · ${scroll.downloadCount} lượt tải`
+                          : ""}
                       </p>
                       <h2 className="mt-1 font-sans text-[16.5px] leading-snug font-bold not-italic tracking-normal text-[#3B232B] sm:text-[18px]">
                         {scroll.title}
